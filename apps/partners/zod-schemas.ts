@@ -101,6 +101,15 @@ export const createPaymentSchema = z
 
 export const PaymentParams = z.object({ paymentId: z.uuid() }).strict()
 export const TransactionParams = z.object({ transactionId: z.uuid() }).strict()
+export const UserInfoParams = z
+    .object({
+        phoneNumber: z
+            .string()
+            .regex(/^\+?260\d{9}$/)
+            .refine((value) => value.trim() === value)
+            .transform((value) => value.replace(/^\+/, '')),
+    })
+    .strict()
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/)
 export const ProviderNotificationSchema = z
     .object({
@@ -395,6 +404,22 @@ export const MtnPaymentInputSchema = z
         phoneNumber: z.string().regex(/^\d{5,15}$/),
     })
     .strict()
+export const MtnUserInfoParamsSchema = MtnPaymentInputSchema.pick({ phoneNumber: true }).extend({
+    phoneNumber: MtnPaymentInputSchema.shape.phoneNumber.refine((value) => value.trim() === value),
+})
+export const MtnBasicUserInfoSchema = z.object({
+    given_name: z.string().optional(),
+    family_name: z.string().optional(),
+    birthdate: z.string().optional(),
+    locale: z.string().optional(),
+    gender: z.string().optional(),
+    status: z.string().optional(),
+})
+export const UserInfoResponseSchema = responseSchema({
+    operator: z.literal('mtn'),
+    phoneNumber: z.string().regex(/^260(?:76|96)\d{7}$/),
+    user: MtnBasicUserInfoSchema,
+})
 export const MtnAccountHolderSchema = z.object({ partyIdType: z.string(), partyId: z.string() }).strict()
 export const MtnPaymentStatusSchema = z
     .object({

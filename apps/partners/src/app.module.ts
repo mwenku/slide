@@ -11,6 +11,7 @@ import { HealthController } from './handlers/health/getHealth'
 import { PartnerController } from './handlers/partner/partnerController'
 import { PaymentController } from './handlers/payments/paymentController'
 import { ProviderWebhookController } from './handlers/payments/providerWebhookController'
+import { UsersController } from './handlers/users/usersController'
 import { PaymentWorker } from './jobs/paymentWorker'
 import { ApiExceptionFilter } from './middleware/apiExceptionFilter'
 import { SchemaValidationInterceptor } from './middleware/schemaValidationInterceptor'
@@ -25,6 +26,7 @@ import { PrismaPaymentRepository } from './repositories/paymentRepository'
         PartnerController,
         PaymentController,
         ProviderWebhookController,
+        UsersController,
         HealthController,
     ],
     providers: [

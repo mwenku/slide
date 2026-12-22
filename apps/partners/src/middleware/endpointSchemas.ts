@@ -33,6 +33,8 @@ import {
     TransactionParams,
     TransactionResponseSchema,
     TransactionsResponseSchema,
+    UserInfoParams,
+    UserInfoResponseSchema,
     createPartnerSchema,
     createPaymentSchema,
 } from '@slide/core'
@@ -43,6 +45,7 @@ import { HealthController } from '../handlers/health/getHealth'
 import { PartnerController } from '../handlers/partner/partnerController'
 import { PaymentController } from '../handlers/payments/paymentController'
 import { ProviderWebhookController } from '../handlers/payments/providerWebhookController'
+import { UsersController } from '../handlers/users/usersController'
 
 type EndpointSchema = {
     body: z.ZodType
@@ -146,5 +149,6 @@ export const endpointSchemas = new Map<Function, EndpointSchema>([
             rawBody: ProviderWebhookRawBodySchema,
         }),
     ],
+    [UsersController.prototype.getUserInfo, endpoint(UserInfoResponseSchema, { params: UserInfoParams })],
     [HealthController.prototype.getHealth, endpoint(HealthResponseSchema)],
 ])

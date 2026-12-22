@@ -9,12 +9,14 @@ import {
     MtnApiUserIdSchema as apiUserIdSchema,
     MtnApiUserRequestSchema as apiUserRequestSchema,
     MtnAuthenticationParamsSchema as authenticationParamsSchema,
+    MtnBasicUserInfoSchema as basicUserInfoSchema,
     MtnCredentialSchema as credentialSchema,
     MtnCredentialsSchema as credentialsSchema,
     MtnPaymentInputSchema as paymentInputSchema,
     MtnPaymentStatusSchema as paymentStatusSchema,
     MtnPaymentTypeSchema as paymentTypeSchema,
     MtnSandboxParamsSchema as sandboxParamsSchema,
+    MtnUserInfoParamsSchema as userInfoParamsSchema,
 } from '../../zod-schemas'
 import { logger } from '../logger'
 
@@ -40,6 +42,7 @@ export type MtnPaymentInput = {
 }
 
 export type MtnPaymentStatus = z.infer<typeof paymentStatusSchema>
+export type MtnBasicUserInfo = z.infer<typeof basicUserInfoSchema>
 
 function getMtnEnvironmentParams(): MtnClientParams {
     const credentials = {
@@ -151,6 +154,37 @@ export class MtnClient {
         }
     }
 
+    async getBasicUserInfo(phoneNumber: string): Promise<MtnBasicUserInfo> {
+        const input = validateInput(userInfoParamsSchema, { phoneNumber })
+        const headers = await this.getRequestHeaders('collection')
+        try {
+            const response = await this.dependencies.fetch(
+                `${this.getBaseUrl()}/collection/v1_0/accountholder/MSISDN/${input.phoneNumber}/basicuserinfo`,
+                {
+                    method: 'GET',
+                    headers,
+                    redirect: 'error',
+                    cache: 'no-store',
+                    signal: AbortSignal.timeout(10000),
+                },
+            )
+            if (response.status !== 200) {
+                await response.body?.cancel().catch(() => undefined)
+                if (response.status === 404) {
+                    throw new NotFoundError()
+                }
+                throw new Error()
+            }
+            return basicUserInfoSchema.parse(await readOperatorJsonResponse(response))
+        } catch (error) {
+            if (error instanceof NotFoundError) {
+                throw error
+            }
+            logger.warn({ message: 'MTN user information request failed', operator: 'mtn' })
+            throw new ServiceUnavailableError('mtn user information request failed')
+        }
+    }
+
     private getBaseUrl() {
         return this.params.environment === 'sandbox'
             ? 'https://sandbox.momodeveloper.mtn.com'
@@ -161,13 +195,23 @@ export class MtnClient {
         return this.params.environment === 'sandbox' ? 'sandbox' : 'mtnzambia'
     }
 
+    private async getRequestHeaders(type: PaymentType) {
+        const accessToken = await this.getAccessToken(type)
+        return {
+            Accept: 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+            'Ocp-Apim-Subscription-Key': this.params[type]!.subscriptionKey,
+            'X-Target-Environment': this.getTargetEnvironment(),
+        }
+    }
+
     private async paymentRequest(
         type: PaymentType,
         referenceId: string,
         method: 'GET' | 'POST',
         body?: Record<string, unknown>,
     ) {
-        const accessToken = await this.getAccessToken(type)
+        const headers = await this.getRequestHeaders(type)
         const product = type === 'collection' ? 'collection' : 'disbursement'
         const operation = type === 'collection' ? 'requesttopay' : 'transfer'
         const path = `/${product}/v1_0/${operation}${method === 'GET' ? `/${referenceId}` : ''}`
@@ -181,10 +225,7 @@ export class MtnClient {
             const response = await this.dependencies.fetch(`${this.getBaseUrl()}${path}`, {
                 method,
                 headers: {
-                    Accept: 'application/json',
-                    Authorization: `Bearer ${accessToken}`,
-                    'Ocp-Apim-Subscription-Key': this.params[type]!.subscriptionKey,
-                    'X-Target-Environment': this.getTargetEnvironment(),
+                    ...headers,
                     ...(method === 'POST' && { 'Content-Type': 'application/json', 'X-Reference-Id': referenceId }),
                 },
                 ...(body && { body: JSON.stringify(body) }),

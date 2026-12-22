@@ -11,6 +11,7 @@ import { HealthController } from '../../src/handlers/health/getHealth'
 import { PartnerController } from '../../src/handlers/partner/partnerController'
 import { PaymentController } from '../../src/handlers/payments/paymentController'
 import { ProviderWebhookController } from '../../src/handlers/payments/providerWebhookController'
+import { UsersController } from '../../src/handlers/users/usersController'
 import { ApiExceptionFilter } from '../../src/middleware/apiExceptionFilter'
 
 describe('partner API route registration', () => {
@@ -21,6 +22,7 @@ describe('partner API route registration', () => {
             PartnerController,
             PaymentController,
             ProviderWebhookController,
+            UsersController,
             HealthController,
         ])
     })
@@ -38,6 +40,7 @@ describe('partner API route registration', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, PartnerApplicationsController)).toStrictEqual([PartnerGuard])
         expect(Reflect.getMetadata(GUARDS_METADATA, PartnerController)).toStrictEqual([ApplicationGuard])
         expect(Reflect.getMetadata(GUARDS_METADATA, PaymentController)).toStrictEqual([ApplicationGuard])
+        expect(Reflect.getMetadata(GUARDS_METADATA, UsersController)).toStrictEqual([ApplicationGuard])
     })
 
     it('registers the public error sanitizer as the global exception filter', () => {

@@ -206,7 +206,7 @@ describe('SchemaValidationInterceptor', () => {
         const rawBody = Buffer.from('{"provider":"signed"}')
         const response = { message: 'Ok', data: { received: true } }
         const { interceptor, context, next, request } = givenSchemaValidation(
-            ProviderWebhookController.prototype.postMtnWebhook,
+            ProviderWebhookController.prototype.postMtnProviderCallback,
             response,
             {
                 params: {},
@@ -221,7 +221,7 @@ describe('SchemaValidationInterceptor', () => {
 
     it('rejects raw webhook bodies that are not bytes before invoking the handler', () => {
         const { interceptor, context, next } = givenSchemaValidation(
-            ProviderWebhookController.prototype.postMtnWebhook,
+            ProviderWebhookController.prototype.postMtnProviderCallback,
             undefined,
             {
                 params: {},

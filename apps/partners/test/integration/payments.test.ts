@@ -4,6 +4,7 @@ import { ApplicationError, ConflictError, digestPaymentRequest } from '@slide/co
 import { randomUUID } from 'node:crypto'
 import type { PartnerApp } from './givenPartnerApp'
 import { givenPartner, givenPartnerApp, givenPartnerApplication } from './givenPartnerApp'
+import { givenProviderCallbackPath } from './givenWebhookHandlers'
 
 let fixture: PartnerApp
 
@@ -625,7 +626,12 @@ describe('payments with PostgreSQL', () => {
 
             for (const payment of [collection, payout]) {
                 await expectHttp(
-                    fixture.request('POST', `/webhooks/${operator}`, givenNotification(payment), headers),
+                    fixture.request(
+                        'POST',
+                        givenProviderCallbackPath(operator, payment.type),
+                        givenNotification(payment),
+                        headers,
+                    ),
                     503,
                     { message: `${operator} provider is not configured` },
                 )

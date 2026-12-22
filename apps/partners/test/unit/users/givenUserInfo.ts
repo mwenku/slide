@@ -15,7 +15,10 @@ export function givenMtnBasicUserInfo(overrides: Partial<MtnBasicUserInfo> = {})
 
 export function givenUserInfoClient() {
     return {
-        getBasicUserInfo: jest.fn<ReturnType<MtnClient['getBasicUserInfo']>, Parameters<MtnClient['getBasicUserInfo']>>(),
+        getBasicUserInfo: jest.fn<
+            ReturnType<MtnClient['getBasicUserInfo']>,
+            Parameters<MtnClient['getBasicUserInfo']>
+        >(),
     }
 }
 

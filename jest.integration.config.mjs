@@ -3,7 +3,13 @@ import configuration from './jest.config.mjs'
 const suites = {
     smoke: ['<rootDir>/apps/partners/test/integration/health.test.ts'],
     partners: ['<rootDir>/apps/partners/test/integration/partners.test.ts'],
-    payments: ['<rootDir>/apps/partners/test/integration/payments.test.ts'],
+    payments: [
+        '<rootDir>/apps/partners/test/integration/payments.test.ts',
+        '<rootDir>/apps/partners/test/integration/paymentHandlers.test.ts',
+        '<rootDir>/apps/partners/test/integration/webhooks.test.ts',
+    ],
+    users: ['<rootDir>/apps/partners/test/integration/users.test.ts'],
+    webhooks: ['<rootDir>/apps/partners/test/integration/webhooks.test.ts'],
     all: ['<rootDir>/apps/partners/test/integration/*.test.ts'],
     mtn: ['<rootDir>/apps/partners/test/integration/mtn/*.test.ts'],
     'mtn-collections': ['<rootDir>/apps/partners/test/integration/mtn/collections.test.ts'],

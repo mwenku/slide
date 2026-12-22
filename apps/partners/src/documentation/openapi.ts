@@ -1,0 +1,263 @@
+import { RequestMethod } from '@nestjs/common'
+import {
+    GUARDS_METADATA,
+    HEADERS_METADATA,
+    HTTP_CODE_METADATA,
+    METHOD_METADATA,
+    MODULE_METADATA,
+    PATH_METADATA,
+} from '@nestjs/common/constants'
+import { ApiErrorResponseSchema, EmptyBodySchema, HttpHeadersSchema } from '@slide/core'
+import 'reflect-metadata'
+import { z } from 'zod'
+import { AppModule } from '../app.module'
+import { AdminGuard, ApplicationGuard, PartnerGuard } from '../auth'
+import { endpointSchemas } from '../middleware/endpointSchemas'
+
+const summaries: Record<string, string> = {
+    postAdminPartner: 'Create a partner and its management key',
+    getAdminPartners: 'List partners',
+    getAdminPartner: 'Get a partner',
+    patchAdminPartner: 'Update a partner',
+    postAdminGeneratePartnerApiKey: 'Rotate a partner management key',
+    postPartnerApplication: 'Create an application and its key',
+    getPartnerApplications: 'List applications',
+    getPartnerApplication: 'Get an application',
+    patchPartnerApplication: 'Update an application',
+    postPartnerApplicationApiKey: 'Rotate an application key',
+    deletePartnerApplicationApiKey: 'Revoke application keys',
+    getPartnerConfig: 'Get application configuration',
+    patchPartnerConfig: 'Update application webhook configuration',
+    postPartnerApiKey: 'Rotate the current application key',
+    postCollection: 'Submit a collection',
+    postPayout: 'Submit a payout',
+    getCollections: 'List collections',
+    getCollection: 'Get a collection',
+    getPayouts: 'List payouts',
+    getPayout: 'Get a payout',
+    getTransactions: 'List transactions',
+    getTransaction: 'Get a transaction',
+    postMtnProviderCallback: 'Receive an MTN provider callback',
+    postAirtelCollectionProviderCallback: 'Receive an Airtel collection callback',
+    postAirtelPayoutProviderCallback: 'Receive an Airtel payout callback',
+    getUserInfo: 'Look up an MTN account holder',
+    getHealth: 'Check service health',
+}
+
+const controllerTags: Record<string, string> = {
+    AdminController: 'Administration',
+    PartnerApplicationsController: 'Applications',
+    PartnerController: 'Application configuration',
+    PaymentController: 'Payments',
+    ProviderWebhookController: 'Provider notifications',
+    UsersController: 'Users',
+    HealthController: 'Health',
+}
+
+const tagDescriptions: Record<string, string> = {
+    Administration: 'Create and manage partners using the administrative bearer credential.',
+    Applications: 'Manage applications and their credentials using a partner management key.',
+    'Application configuration': 'Read configuration, configure webhooks, and rotate the current application key.',
+    Payments: 'Submit and query collections, payouts, and transaction records with an application key.',
+    'Provider notifications': 'Receive provider callbacks. Provider authentication and parsing are not configured yet.',
+    Users: 'Look up supported MTN account holders using an application key.',
+    Health: 'Check whether the service is responding.',
+}
+
+function jsonSchema(schema: z.ZodType, io: 'input' | 'output') {
+    const converted = z.toJSONSchema(schema, { io })
+    delete converted.$schema
+    return converted
+}
+
+function parameters(schema: z.ZodType, location: 'path' | 'query' | 'header') {
+    if (schema === HttpHeadersSchema) return []
+    if (!(schema instanceof z.ZodObject)) throw new Error(`Expected an object schema for ${location} parameters`)
+    return Object.entries(schema.shape as Record<string, z.ZodType>).map(([name, property]) => ({
+        name,
+        in: location,
+        required: location === 'path' || !property.safeParse(undefined).success,
+        schema: jsonSchema(property, 'input'),
+        ...(name === 'limit' ? { description: 'Decimal integer from 1 to 100. Defaults to 20.' } : {}),
+    }))
+}
+
+function security(controller: Function, handler: Function) {
+    const guards: Function[] = [
+        ...(Reflect.getMetadata(GUARDS_METADATA, controller) ?? []),
+        ...(Reflect.getMetadata(GUARDS_METADATA, handler) ?? []),
+    ]
+    return guards.map((guard) => {
+        if (guard === AdminGuard) return { adminBearer: [] as string[] }
+        if (guard === PartnerGuard) return { partnerApiKey: [] as string[] }
+        if (guard === ApplicationGuard) return { applicationApiKey: [] as string[] }
+        throw new Error(`Undocumented authentication guard: ${guard.name}`)
+    })
+}
+
+function operation(controller: Function, handler: Function, method: string) {
+    const schema = endpointSchemas.get(handler)
+    if (!schema) throw new Error(`Endpoint schema is not configured: ${handler.name}`)
+    const summary = summaries[handler.name]
+    if (!summary) throw new Error(`Endpoint documentation is not configured: ${handler.name}`)
+    const authentication = security(controller, handler)
+    const statusCode = Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200)
+    const responseHeaders: { name: string; value: string }[] = Reflect.getMetadata(HEADERS_METADATA, handler) ?? []
+    const responses: Record<string, { description: string; content: object; headers?: object }> = {
+        [statusCode]: {
+            description: 'Success',
+            content: { 'application/json': { schema: jsonSchema(schema.response, 'output') } },
+            ...(responseHeaders.length
+                ? {
+                      headers: Object.fromEntries(
+                          responseHeaders.map(({ name, value }) => [
+                              name,
+                              { schema: { type: 'string', const: value } },
+                          ]),
+                      ),
+                  }
+                : {}),
+        },
+    }
+    const errors: Record<string, string> = {
+        400: 'Invalid request or validation failure',
+        413: 'Payload too large',
+        415: 'Unsupported media type',
+        500: 'Internal error',
+    }
+    if (authentication.length) {
+        errors[401] = 'Missing, invalid, or inactive credentials'
+        errors[503] = 'Required service configuration is unavailable'
+    }
+    if (authentication.some((requirement) => 'partnerApiKey' in requirement || 'applicationApiKey' in requirement)) {
+        errors[403] = 'Credential scope or ownership is not permitted'
+    }
+    if (
+        Object.keys(jsonSchema(schema.params, 'input').properties ?? {}).length ||
+        method === 'patch' ||
+        handler.name === 'postPartnerApplication' ||
+        handler.name === 'getPartnerConfig' ||
+        handler.name === 'postPartnerApiKey'
+    ) {
+        errors[404] = 'Resource not found'
+    }
+    if (handler.name === 'postAdminGeneratePartnerApiKey') errors[403] = 'Inactive partner'
+    if (
+        (method === 'post' && handler.name !== 'postAdminPartner') ||
+        handler.name === 'patchPartnerApplication' ||
+        handler.name === 'patchPartnerConfig' ||
+        method === 'delete'
+    ) {
+        errors[409] = 'Conflicting request or concurrent change'
+    }
+    if (schema.rawBody) errors[503] = 'Payment provider is not configured'
+    for (const [status, description] of Object.entries(errors)) {
+        responses[status] = {
+            description,
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } },
+        }
+    }
+    const body = jsonSchema(schema.rawBody ? z.unknown() : schema.body, 'input')
+    if (method === 'patch') body.minProperties = 1
+    return {
+        operationId: handler.name,
+        summary,
+        tags: [controllerTags[controller.name] ?? controller.name],
+        security: authentication,
+        parameters: [
+            ...parameters(schema.params, 'path'),
+            ...parameters(schema.query, 'query'),
+            ...parameters(schema.headers, 'header'),
+        ],
+        ...(schema.body !== EmptyBodySchema
+            ? {
+                  requestBody: {
+                      required: !schema.body.safeParse(undefined).success,
+                      content: { 'application/json': { schema: body } },
+                  },
+              }
+            : {}),
+        ...(schema.rawBody
+            ? {
+                  description:
+                      'Provider-specific JSON and authentication are delegated to the provider adapter. The adapters are not configured yet; this endpoint currently returns 503.',
+              }
+            : {}),
+        ...(handler.name === 'postCollection' || handler.name === 'postPayout'
+            ? {
+                  description:
+                      'Amounts are positive integers. Reuse the Idempotency-Key for identical instructions to replay an existing payment; different instructions return 409. New submissions currently return 503 because provider adapters are not configured. A 200 response records submission, not final settlement.',
+              }
+            : {}),
+        ...(handler.name === 'getUserInfo'
+            ? {
+                  description:
+                      'Accepts Zambian MTN numbers beginning with 26076 or 26096, with an optional leading +. Other prefixes return 400. Requires configured MTN Collection credentials.',
+              }
+            : {}),
+        ...(handler.name === 'patchPartnerConfig'
+            ? {
+                  description:
+                      'Provide at least one field. Webhook URLs must use HTTPS without credentials or fragments. Set a URL to null to clear it. Configuring a URL requires a new or previously stored secret. webhookSecret is write-only; responses report webhookSecretConfigured. Collateral values are decimal strings.',
+              }
+            : {}),
+        responses,
+    }
+}
+
+export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1') {
+    const paths: Record<string, Record<string, ReturnType<typeof operation>>> = {}
+    const controllers: Function[] = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule)
+    for (const controller of controllers) {
+        for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+            const handler = controller.prototype[name]
+            const requestMethod: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler)
+            if (requestMethod === undefined) continue
+            const method = RequestMethod[requestMethod].toLowerCase()
+            const route = [Reflect.getMetadata(PATH_METADATA, controller), Reflect.getMetadata(PATH_METADATA, handler)]
+                .join('/')
+                .split('/')
+                .filter(Boolean)
+                .join('/')
+                .replace(/:([A-Za-z0-9_]+)/g, '{$1}')
+            const path = `/${route}`
+            paths[path] ??= {}
+            if (paths[path][method]) throw new Error(`Duplicate API route: ${method.toUpperCase()} ${path}`)
+            paths[path][method] = operation(controller, handler, method)
+        }
+    }
+    return {
+        openapi: '3.1.0',
+        info: {
+            title: 'Slide Partners API',
+            version: '0.1.0',
+            description:
+                'Partner administration, applications, collections, payouts, transactions, and account-holder lookup. Administrative requests use a bearer credential; partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+        },
+        servers: [{ url: serverUrl }],
+        tags: Object.values(controllerTags).map((name) => ({ name, description: tagDescriptions[name] })),
+        paths,
+        components: {
+            securitySchemes: {
+                adminBearer: {
+                    type: 'http',
+                    scheme: 'bearer',
+                    description: 'ADMIN_API_KEY, supplied as Authorization: Bearer <key>.',
+                },
+                partnerApiKey: {
+                    type: 'apiKey',
+                    in: 'header',
+                    name: 'X-Api-Key',
+                    description: 'Partner management key. Application keys are rejected.',
+                },
+                applicationApiKey: {
+                    type: 'apiKey',
+                    in: 'header',
+                    name: 'X-Api-Key',
+                    description: 'Active application key. Partner management keys are rejected.',
+                },
+            },
+            schemas: { ApiError: jsonSchema(ApiErrorResponseSchema, 'output') },
+        },
+    }
+}

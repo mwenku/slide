@@ -169,7 +169,9 @@ describe('MtnClient.getBasicUserInfo', () => {
 
             await expectUserInfoError(
                 client.getBasicUserInfo(phoneNumber),
-                new ValidationError({ phoneNumber: ['Invalid input'] }),
+                new ValidationError({
+                    phoneNumber: ['Invalid string: must match pattern /^\\d{5,15}$/', 'Invalid input'],
+                }),
             )
 
             expect(fetch.mock.calls).toStrictEqual([])

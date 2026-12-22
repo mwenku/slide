@@ -7,6 +7,8 @@ import { resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 import 'reflect-metadata'
 import { AppModule } from '../../src/app.module'
+import { MtnClient } from '../../src/clients/mtnClient'
+import { PaymentProviders } from '../../src/clients/paymentProviders'
 import { Database } from '../../src/database'
 import { PrismaPaymentRepository } from '../../src/repositories/paymentRepository'
 
@@ -93,9 +95,18 @@ export async function givenPartnerApp() {
         await application.listen(0, '127.0.0.1')
         const baseUrl = await application.getUrl()
         const database = application.get(Database)
+        const providers = application.get(PaymentProviders)
+        const mtnClient = application.get(MtnClient)
+        const getProvider = providers.get.bind(providers)
+        const getBasicUserInfo = async () => {
+            throw new Error('A user lookup fixture is required for handler integration tests')
+        }
+        mtnClient.getBasicUserInfo = getBasicUserInfo
 
         return {
             database,
+            providers,
+            mtnClient,
             payments: application.get(PrismaPaymentRepository),
             adminHeaders: { Authorization: `Bearer ${process.env.ADMIN_API_KEY}` },
             async request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -107,6 +118,8 @@ export async function givenPartnerApp() {
                 return { status: response.status, headers: response.headers, body: await response.json() }
             },
             async reset() {
+                providers.get = getProvider
+                mtnClient.getBasicUserInfo = getBasicUserInfo
                 await database.$executeRawUnsafe(`TRUNCATE TABLE "${schema}"."Partner" CASCADE`)
             },
             close,

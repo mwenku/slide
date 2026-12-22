@@ -65,5 +65,5 @@ export interface PaymentRepository {
         limit: number,
         cursor?: { id: string; createdAt: string },
     ): Promise<TransactionRecord[]>
-    applyProviderNotification(notification: ProviderNotification): Promise<PaymentRecord>
+    applyProviderNotification(notification: ProviderNotification, expectedType?: PaymentType): Promise<PaymentRecord>
 }

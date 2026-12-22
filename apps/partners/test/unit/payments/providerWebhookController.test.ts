@@ -25,6 +25,7 @@ import {
     givenPaymentHttpRecord,
     givenPaymentHttpRepository,
 } from './givenPaymentHttp'
+import { providerCallbackRoutes } from './givenProviderCallbacks'
 
 jest.mock('../../../src/repositories/paymentRepository', () => ({ PrismaPaymentRepository: class {} }))
 jest.mock('../../../src/logger', () => ({
@@ -61,10 +62,7 @@ describe('ProviderWebhookController metadata', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, ProviderWebhookController)).toBeUndefined()
     })
 
-    it.each([
-        { method: 'postMtnWebhook', path: 'mtn' },
-        { method: 'postAirtelWebhook', path: 'airtel' },
-    ] as const)('registers $method with the complete raw request binding', ({ method, path }) => {
+    it.each(providerCallbackRoutes)('registers $method with the complete raw request binding', ({ method, path }) => {
         const handler = ProviderWebhookController.prototype[method]
 
         expect({
@@ -81,12 +79,21 @@ describe('ProviderWebhookController metadata', () => {
             arguments: { [`${RouteParamtypes.REQUEST}:0`]: { index: 0, data: undefined, pipes: [] } },
         })
     })
+
+    it('exposes only the three provider callback methods', () => {
+        expect(Object.getOwnPropertyNames(ProviderWebhookController.prototype)).toStrictEqual([
+            'constructor',
+            'postMtnProviderCallback',
+            'postAirtelCollectionProviderCallback',
+            'postAirtelPayoutProviderCallback',
+        ])
+    })
 })
 
-describe.each([
-    { method: 'postMtnWebhook', operator: 'mtn', otherOperator: 'airtel' },
-    { method: 'postAirtelWebhook', operator: 'airtel', otherOperator: 'mtn' },
-] as const)('ProviderWebhookController.$method', ({ method, operator, otherOperator }) => {
+describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (callbackRoute) => {
+    const { method, operator, otherOperator, expectedType } = callbackRoute
+    const typeArguments = expectedType ? [expectedType] : []
+
     it.each(['pending', 'successful', 'failed', 'unknown'] as const)(
         'passes exact raw bytes and headers to the fixture parser and applies a valid %s notification',
         async (status) => {
@@ -95,17 +102,21 @@ describe.each([
             const notification = givenPaymentHttpNotification({ operator, status })
             providers.get.mockReturnValueOnce(provider)
             provider.parseNotification.mockResolvedValueOnce(notification)
-            repository.applyProviderNotification.mockResolvedValueOnce(givenPaymentHttpRecord({ operator, status }))
+            repository.applyProviderNotification.mockResolvedValueOnce(
+                givenPaymentHttpRecord({ operator, type: expectedType ?? 'collection', status }),
+            )
 
             await expect(controller[method](request)).resolves.toStrictEqual({
                 message: 'Ok',
                 data: { received: true },
             })
             expect(providers.get.mock.calls).toStrictEqual([[operator]])
-            expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
+            expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
             expect(provider.parseNotification.mock.calls[0][0]).toBe(request.rawBody)
             expect(provider.parseNotification.mock.calls[0][1]).toBe(request.headers)
-            expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification]] })
+            expectPaymentHttpRepositoryCalls(repository, {
+                applyProviderNotification: [[notification, ...typeArguments]],
+            })
             expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         },
     )
@@ -120,13 +131,18 @@ describe.each([
         providers.get.mockReturnValueOnce(provider)
         provider.parseNotification.mockResolvedValueOnce(notification)
         repository.applyProviderNotification.mockResolvedValueOnce(
-            givenPaymentHttpRecord({ operator, amount: changes.amount, status: 'successful' }),
+            givenPaymentHttpRecord({
+                operator,
+                type: expectedType ?? 'collection',
+                amount: changes.amount,
+                status: 'successful',
+            }),
         )
 
         await expect(controller[method](request)).resolves.toStrictEqual({ message: 'Ok', data: { received: true } })
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
-        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification]] })
+        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
+        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
     })
 
     it('supplies empty bytes when rawBody is absent instead of serializing the parsed body', async () => {
@@ -137,13 +153,14 @@ describe.each([
         providers.get.mockReturnValueOnce(provider)
         provider.parseNotification.mockResolvedValueOnce(notification)
         repository.applyProviderNotification.mockResolvedValueOnce(
-            givenPaymentHttpRecord({ operator, status: 'successful' }),
+            givenPaymentHttpRecord({ operator, type: expectedType ?? 'collection', status: 'successful' }),
         )
 
         await expect(controller[method](request)).resolves.toStrictEqual({ message: 'Ok', data: { received: true } })
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers]])
-        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification]] })
+        expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers, ...typeArguments]])
+        expect(provider.parseNotification.mock.calls[0][1]).toBe(request.headers)
+        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
     })
 
     it('rejects empty raw bytes when the fixture parser rejects them without writing', async () => {
@@ -155,7 +172,7 @@ describe.each([
 
         await expect(controller[method](request)).rejects.toBe(error)
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers]])
+        expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
 
@@ -172,7 +189,7 @@ describe.each([
             [{ message: 'Provider notification rejected for operator mismatch', type: operator }],
         ])
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
+        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
 
@@ -185,7 +202,7 @@ describe.each([
 
         await expect(controller[method](request)).rejects.toBe(error)
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
+        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
 
@@ -221,7 +238,7 @@ describe.each([
 
         await expectPaymentHttpError(controller[method](request), new ValidationError(errors))
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
+        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
 
@@ -239,8 +256,8 @@ describe.each([
 
         await expect(controller[method](request)).rejects.toBe(error)
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
-        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
-        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification]] })
+        expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
+        expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
     })
 
     it('returns 503 with the disabled factory before any repository call', async () => {

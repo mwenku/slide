@@ -70,10 +70,7 @@ describe('UsersController', () => {
     ])('preserves validation failure for $phoneNumber without provider calls', async ({ phoneNumber, message }) => {
         const { controller, client } = givenUsersController()
 
-        await expectUserInfoError(
-            controller.getUserInfo(phoneNumber),
-            new ValidationError({ phoneNumber: [message] }),
-        )
+        await expectUserInfoError(controller.getUserInfo(phoneNumber), new ValidationError({ phoneNumber: [message] }))
 
         expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
     })

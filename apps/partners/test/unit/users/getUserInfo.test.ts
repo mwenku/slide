@@ -70,7 +70,9 @@ describe('getUserInfo', () => {
 
             await expectUserInfoError(
                 getUserInfo(phoneNumber, client),
-                new ValidationError({ phoneNumber: ['Invalid input'] }),
+                new ValidationError({
+                    phoneNumber: ['Invalid string: must match pattern /^\\+?260\\d{9}$/', 'Invalid input'],
+                }),
             )
 
             expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
@@ -95,15 +97,16 @@ describe('getUserInfo', () => {
         expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
     })
 
-    it.each([new NotFoundError(), new ServiceUnavailableError('mtn user information request failed'), new Error('failure')])(
-        'propagates provider failure %p',
-        async (error) => {
-            const client = givenUserInfoClient()
-            client.getBasicUserInfo.mockRejectedValueOnce(error)
+    it.each([
+        new NotFoundError(),
+        new ServiceUnavailableError('mtn user information request failed'),
+        new Error('failure'),
+    ])('propagates provider failure %p', async (error) => {
+        const client = givenUserInfoClient()
+        client.getBasicUserInfo.mockRejectedValueOnce(error)
 
-            await expect(getUserInfo('+260761234567', client)).rejects.toBe(error)
+        await expect(getUserInfo('+260761234567', client)).rejects.toBe(error)
 
-            expect(client.getBasicUserInfo.mock.calls).toStrictEqual([['260761234567']])
-        },
-    )
+        expect(client.getBasicUserInfo.mock.calls).toStrictEqual([['260761234567']])
+    })
 })

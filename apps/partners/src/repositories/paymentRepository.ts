@@ -229,7 +229,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
         })
     }
 
-    async applyProviderNotification(notification: ProviderNotification) {
+    async applyProviderNotification(notification: ProviderNotification, expectedType?: PaymentType) {
         try {
             return await this.database.$transaction(
                 async (transaction) => {
@@ -246,6 +246,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                     }
                     if (
                         payment.operator !== notification.operator ||
+                        (expectedType && payment.type !== expectedType) ||
                         payment.amount !== BigInt(notification.amount) ||
                         payment.currency !== notification.currency ||
                         (payment.providerReference && payment.providerReference !== notification.reference)

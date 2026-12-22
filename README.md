@@ -2,7 +2,7 @@
 
 Slide's backend is an npm monorepo built with TypeScript, NestJS, PostgreSQL, and Prisma. The first application is `apps/partners`, which handles partner and application management, collections, payouts, transaction records, and background payment work. Shared entities, contracts, and utilities live in `packages/core`. Zod validation schemas are centralized in `apps/partners/zod-schemas.ts`.
 
-This README helps a new maintainer run the service, find the relevant code, and understand its conventions. API reference documentation will be maintained separately in Swagger, ReDoc, or ReadMe.
+This README helps a new maintainer run the service, find the relevant code, and understand its conventions. The API reference is generated as OpenAPI and rendered locally with ReDoc.
 
 ## Local setup
 
@@ -30,6 +30,36 @@ AWS_PROFILE=cc-dev PREFIX=mwelwa npm run partners
 ```
 
 The development script loads `apps/partners/.env` before starting the application. Exported environment values take precedence. The service listens on port 3000 unless `PORT` is set.
+
+## API documentation
+
+The running API serves its OpenAPI 3.1 document at <http://localhost:3000/v1/openapi.json> without authentication. On a hosted instance, use `https://<api-host>/v1/openapi.json`. The document uses `/v1` as its server URL, so API requests target the same host and port serving the document. Restart the service after deploying this change.
+
+Generate an OpenAPI 3.1 file and a ReDoc page from the repository root:
+
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:generate
+```
+
+The output is `apps/partners/docs/generated/openapi.json` and `apps/partners/docs/generated/index.html`. Import the JSON file into API tooling or provide it to API consumers. Generated files are ignored by Git; regenerate them after contract changes.
+
+To generate the files and serve the reference at <http://127.0.0.1:4000>:
+
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:serve
+```
+
+Stop the server with Ctrl+C. ReDoc loads its pinned renderer from a CDN, so viewing the page requires internet access. Use the local server instead of opening the HTML file directly. Set `API_DOCS_PORT` to change the documentation port. The API server URL defaults to `http://localhost:3000/v1`; override it when generating or serving docs:
+
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa API_DOCS_SERVER_URL=https://api.example.com/v1 npm run docs:generate
+```
+
+Documentation commands require installed npm dependencies and the generated Prisma client from local setup (`npm run db:generate`). They do not start NestJS, instantiate providers, run the worker, connect to PostgreSQL, load `.env`, or require operator credentials.
+
+Routes, methods, success status codes, cache headers, and authentication scopes come from NestJS metadata. Request and response schemas come from [endpointSchemas.ts](apps/partners/src/middleware/endpointSchemas.ts) and the existing Zod contracts. Summaries and behavioral notes live in [openapi.ts](apps/partners/src/documentation/openapi.ts); add documentation there when adding a route. Unit tests check route coverage and key documentation contracts. Custom Zod refinements cannot all be expressed in JSON Schema; runtime validation remains authoritative.
+
+The reference includes administrative, partner, application, user, health, and incoming provider-notification endpoints. It describes the current provider limitation: new collections, payouts, and incoming notifications return 503 until adapters are configured.
 
 ## Configuration
 
@@ -130,12 +160,16 @@ Husky runs type checking and formatting checks before commits, and the full unit
 AWS_PROFILE=cc-dev PREFIX=mwelwa make test
 AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:partners
 AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:payments
+AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:users
+AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:webhooks
 AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:all
 ```
 
-`make test` defaults to the smoke suite. The partner and payment suites can run independently; `test:int:all` runs every local HTTP/PostgreSQL integration suite. Suite selection lives in [jest.integration.config.mjs](jest.integration.config.mjs).
+`make test` defaults to the smoke suite. The partner, payment, user, and webhook suites can run independently; the payment suite includes submission and webhook handlers. `test:int:all` runs every local HTTP/PostgreSQL integration suite. Suite selection lives in [jest.integration.config.mjs](jest.integration.config.mjs).
 
 These tests require a generated Prisma client, an existing local PostgreSQL database, `psql`, and permission to create and drop schemas. They prefer `TEST_DATABASE_URL` over `DATABASE_URL` and enforce a localhost database connection. Each test application creates a temporary schema, applies the migrations, and removes the schema during cleanup. The helper generates its own administrative and encryption secrets and disables the worker. These suites do not contact payment operators.
+
+Handler cases exercise HTTP routing, authentication, Zod validation, repositories, and PostgreSQL. Operator selection, notification parsing, and user lookup use controlled fixtures that are restored between tests. Payment cases verify collateral, immutable transactions, audit records, and queued jobs alongside the HTTP responses.
 
 ### Live MTN sandbox tests
 

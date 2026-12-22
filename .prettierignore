@@ -3,6 +3,7 @@ cdk.out/
 coverage/
 dist/
 tmp/
+apps/partners/docs/generated/
 .husky/_/
 .env
 .env.*

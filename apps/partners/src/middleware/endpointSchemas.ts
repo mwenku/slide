@@ -136,14 +136,21 @@ export const endpointSchemas = new Map<Function, EndpointSchema>([
     ],
     [PaymentController.prototype.getTransaction, endpoint(TransactionResponseSchema, { params: TransactionParams })],
     [
-        ProviderWebhookController.prototype.postMtnWebhook,
+        ProviderWebhookController.prototype.postMtnProviderCallback,
         endpoint(ProviderWebhookResponseSchema, {
             body: ProviderWebhookBodySchema,
             rawBody: ProviderWebhookRawBodySchema,
         }),
     ],
     [
-        ProviderWebhookController.prototype.postAirtelWebhook,
+        ProviderWebhookController.prototype.postAirtelCollectionProviderCallback,
+        endpoint(ProviderWebhookResponseSchema, {
+            body: ProviderWebhookBodySchema,
+            rawBody: ProviderWebhookRawBodySchema,
+        }),
+    ],
+    [
+        ProviderWebhookController.prototype.postAirtelPayoutProviderCallback,
         endpoint(ProviderWebhookResponseSchema, {
             body: ProviderWebhookBodySchema,
             rawBody: ProviderWebhookRawBodySchema,

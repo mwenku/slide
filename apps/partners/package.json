@@ -16,12 +16,12 @@
         "@nestjs/platform-express": "^11.1.0",
         "@prisma/client": "6.19.1",
         "@slide/core": "0.1.0",
+        "prisma": "6.19.1",
         "reflect-metadata": "^0.2.2",
         "rxjs": "^7.8.2",
         "zod": "^4.3.6"
     },
     "devDependencies": {
-        "nodemon": "3.1.14",
-        "prisma": "6.19.1"
+        "nodemon": "3.1.14"
     }
 }

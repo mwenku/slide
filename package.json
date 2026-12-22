@@ -27,6 +27,7 @@
         "typecheck": "tsc --noEmit",
         "prettier": "prettier --write .",
         "prettier:check": "prettier --check .",
+        "postinstall": "npm run db:generate",
         "prepare": "husky",
         "db:generate": "npm run db:generate --workspace @slide/api-partners",
         "db:migrate": "npm run db:migrate --workspace @slide/api-partners"

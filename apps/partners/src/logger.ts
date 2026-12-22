@@ -1,3 +1,1 @@
-import { Logger } from '@nestjs/common'
-
-export const logger = new Logger('partners')
+export { createLogger, logger } from '../utils/logger'

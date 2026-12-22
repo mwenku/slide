@@ -1,6 +1,13 @@
 import { createCipheriv, createDecipheriv } from 'node:crypto'
 import { ServiceUnavailableError } from '../../../../../packages/core/src/errors'
 import { decryptWebhookSecret, encryptWebhookSecret } from '../../../src/clients/webhookSecrets'
+import { logger } from '../../../src/logger'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
 
 const encryptionKey = '00'.repeat(32)
 const secret = 'webhook-secret'
@@ -49,12 +56,15 @@ function expectInvalidEncryptedSecret(encrypted: string) {
     expect(error.constructor).toBe(Error)
     expect(error.message).toBe('Invalid encrypted webhook secret')
     expect(Object.getOwnPropertyNames(error).sort()).toStrictEqual(['message', 'stack'])
+    expect(mockedLogger.warn.mock.calls).toStrictEqual([[{ message: 'Encrypted webhook secret rejected' }]])
+    expect(mockedLogger.error.mock.calls).toStrictEqual([])
 }
 
 describe('webhook secrets', () => {
     let originalEncryptionKey: string | undefined
 
     beforeEach(() => {
+        jest.resetAllMocks()
         originalEncryptionKey = process.env.WEBHOOK_ENCRYPTION_KEY
         givenEncryptionKey(encryptionKey)
     })
@@ -73,6 +83,7 @@ describe('webhook secrets', () => {
                 expect(encrypted).toBe(givenEncodedPayload(payload))
                 expect(payload.length).toBe(28 + Buffer.byteLength(plaintext, 'utf8'))
                 expect(decryptWebhookSecret(encrypted)).toBe(plaintext)
+                expect(mockedLogger.warn.mock.calls).toStrictEqual([])
             },
         )
 
@@ -218,6 +229,10 @@ describe('webhook secrets', () => {
             expect(error.message).toBe('Service unavailable')
             expect({ ...error }).toStrictEqual({ statusCode: 503 })
             expect(Object.getOwnPropertyNames(error).sort()).toStrictEqual(['message', 'stack', 'statusCode'])
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                [{ message: 'Webhook encryption key configuration rejected' }],
+            ])
+            expect(mockedLogger.error.mock.calls).toStrictEqual([])
         })
     })
 })

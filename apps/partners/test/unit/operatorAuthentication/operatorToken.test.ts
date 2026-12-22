@@ -1,3 +1,4 @@
+import { logger } from '../../../src/logger'
 import {
     expectOperatorTokenError,
     givenOperatorToken,
@@ -8,6 +9,16 @@ import {
     givenPendingOperatorTokenResponse,
 } from './givenOperatorToken'
 
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
+
+beforeEach(() => {
+    jest.resetAllMocks()
+})
+
 describe('OperatorToken', () => {
     it('accepts the native MTN access_token type and caches its token', async () => {
         const { client, dependencies } = givenOperatorToken(givenOperatorTokenRequest(), 'mtn')
@@ -16,11 +27,22 @@ describe('OperatorToken', () => {
         await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
         await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
         expect(dependencies.fetch).toHaveBeenCalledTimes(1)
+        expect(mockedLogger.log.mock.calls).toStrictEqual([[{ message: 'Requesting operator token', operator: 'mtn' }]])
+        expect(mockedLogger.log.mock.invocationCallOrder[0]).toBeLessThan(
+            dependencies.fetch.mock.invocationCallOrder[0],
+        )
+        expect(mockedLogger.debug.mock.calls).toStrictEqual([
+            [{ message: 'Operator token cached', operator: 'mtn' }],
+            [{ message: 'Using cached operator token', operator: 'mtn' }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
     })
 
     it('rejects the MTN token type for Airtel without caching it', async () => {
         const { client, dependencies } = givenOperatorToken()
-        dependencies.fetch.mockResolvedValueOnce(givenOperatorTokenResponse({ token_type: 'access_token' }))
+        dependencies.fetch
+            .mockResolvedValueOnce(givenOperatorTokenResponse({ token_type: 'access_token' }))
             .mockResolvedValueOnce(givenOperatorTokenResponse())
 
         await expectOperatorTokenError(client.getAccessToken())
@@ -115,6 +137,11 @@ describe('OperatorToken', () => {
 
         await expectOperatorTokenError(client.getAccessToken(), 'airtel authentication is not configured')
         expect(dependencies.fetch.mock.calls).toStrictEqual([])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [{ message: 'Operator token configuration rejected', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
     })
 
     it.each(['airtel', 'mtn'] as const)(
@@ -130,6 +157,10 @@ describe('OperatorToken', () => {
             await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
             await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
             expect(dependencies.fetch).toHaveBeenCalledTimes(2)
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                [{ message: 'Operator token response schema rejected', operator }],
+            ])
+            expect(mockedLogger.error.mock.calls).toStrictEqual([])
         },
     )
 
@@ -266,6 +297,10 @@ describe('OperatorToken', () => {
             await expectOperatorTokenError(client.getAccessToken())
             expect(cancel.mock.calls).toStrictEqual([[undefined]])
             expect(dependencies.fetch).toHaveBeenCalledTimes(1)
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                [{ message: 'Operator token HTTP response rejected', operator: 'airtel', status }],
+            ])
+            expect(mockedLogger.error.mock.calls).toStrictEqual([])
         },
     )
 
@@ -299,6 +334,10 @@ describe('OperatorToken', () => {
         await expectOperatorTokenError(client.getAccessToken())
         await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
         expect(dependencies.fetch).toHaveBeenCalledTimes(2)
+        expect(mockedLogger.error.mock.calls).toStrictEqual([
+            [{ message: 'Operator token request failed', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
     })
 
     it('sanitizes a synchronous fetch failure for the configured operator', async () => {
@@ -424,6 +463,12 @@ describe('OperatorToken', () => {
 
         expect(second).toBe(first)
         expect(dependencies.fetch).toHaveBeenCalledTimes(1)
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Requesting operator token', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.debug.mock.calls).toStrictEqual([
+            [{ message: 'Awaiting pending operator token request', operator: 'airtel' }],
+        ])
         pending.resolve(givenOperatorTokenResponse())
         await expect(Promise.all([first, second])).resolves.toStrictEqual([
             'fixture-access-token',
@@ -470,6 +515,11 @@ describe('OperatorToken', () => {
         await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
 
         client.invalidateAccessToken()
+
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Requesting operator token', operator: 'airtel' }],
+            [{ message: 'Invalidating operator token', operator: 'airtel' }],
+        ])
 
         await expect(client.getAccessToken()).resolves.toBe('fixture-refreshed-token')
         await expect(client.getAccessToken()).resolves.toBe('fixture-refreshed-token')

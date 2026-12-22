@@ -1,6 +1,13 @@
 import type { LookupAddress } from 'node:dns'
 import { deliverPaymentWebhook } from '../../../src/clients/webhookClient'
+import { logger } from '../../../src/logger'
 import { givenWebhookDelivery, givenWebhookInput } from './givenWebhookDelivery'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
 
 const originalEncryptionKey = process.env.WEBHOOK_ENCRYPTION_KEY
 const publicAddresses: LookupAddress[] = [
@@ -75,6 +82,7 @@ const blockedAddresses: LookupAddress[] = [
 ]
 
 beforeEach(() => {
+    jest.resetAllMocks()
     process.env.WEBHOOK_ENCRYPTION_KEY = '11'.repeat(32)
 })
 
@@ -124,6 +132,18 @@ describe('deliverPaymentWebhook', () => {
         expect(incomingResponse.listenerCount('data')).toBe(0)
         expect(outgoingRequest.destroy).not.toHaveBeenCalled()
         expect(incomingResponse.destroy).not.toHaveBeenCalled()
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Sending payment webhook', eventId: 'event-1' }],
+            [{ message: 'Payment webhook delivered', eventId: 'event-1', status: 204 }],
+        ])
+        expect(mockedLogger.debug.mock.calls).toStrictEqual([
+            [{ message: 'Resolving payment webhook destination', eventId: 'event-1' }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
+        expect(mockedLogger.log.mock.invocationCallOrder[0]).toBeLessThan(
+            dependencies.request.mock.invocationCallOrder[0],
+        )
     })
 
     it('signs and measures the exact UTF-8 bytes of a Unicode payload', async () => {
@@ -202,6 +222,11 @@ describe('deliverPaymentWebhook', () => {
         )
         expect(dependencies.request).not.toHaveBeenCalled()
         expect(dependencies.now).not.toHaveBeenCalled()
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [{ message: 'Payment webhook DNS destination rejected', eventId: 'event-1' }],
+        ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
     })
 
     it.each(blockedAddresses)(
@@ -320,6 +345,13 @@ describe('deliverPaymentWebhook', () => {
             expect(outgoingRequest.destroy.mock.calls).toStrictEqual([[]])
             expect(dependencies.lookup).toHaveBeenCalledTimes(1)
             expect(dependencies.request).toHaveBeenCalledTimes(1)
+            expect(mockedLogger.log.mock.calls).toStrictEqual([
+                [{ message: 'Sending payment webhook', eventId: 'event-1' }],
+            ])
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                [{ message: 'Payment webhook HTTP response rejected', eventId: 'event-1', status: statusCode }],
+            ])
+            expect(mockedLogger.error.mock.calls).toStrictEqual([])
         },
     )
 
@@ -412,6 +444,11 @@ describe('deliverPaymentWebhook', () => {
             new Error('Webhook DNS lookup failed'),
         )
         expect(dependencies.request).not.toHaveBeenCalled()
+        expect(mockedLogger.error.mock.calls).toStrictEqual([
+            [{ message: 'Payment webhook DNS lookup failed', eventId: 'event-1' }],
+        ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
     })
 
     it('sanitizes synchronous transport failures', async () => {
@@ -435,6 +472,13 @@ describe('deliverPaymentWebhook', () => {
             new Error('Webhook delivery failed'),
         )
         expect(outgoingRequest.destroy.mock.calls).toStrictEqual([[]])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([
+            [{ message: 'Payment webhook delivery failed', eventId: 'event-1' }],
+        ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Sending payment webhook', eventId: 'event-1' }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
     })
 
     it.each(['error', 'aborted', 'close'])('rejects response %p before a complete body', async (event) => {

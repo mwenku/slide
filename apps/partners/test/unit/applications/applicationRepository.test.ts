@@ -2,13 +2,19 @@ import { Prisma } from '@prisma/client'
 import type { PartnerApplication, UpdatePartnerApplicationWebhookConfiguration } from '@slide/core'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@slide/core'
 import type { Database } from '../../../src/database'
+import { logger } from '../../../src/logger'
 import { PrismaPartnerApplicationRepository } from '../../../src/repositories/applicationRepository'
 import { expectAdminError } from '../admin/givenAdmin'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
 jest.mock('../../../src/clients/webhookSecrets', () => ({
     encryptWebhookSecret: (secret: string) => `encrypted:${secret}`,
 }))
+
+beforeEach(() => jest.resetAllMocks())
 
 const partnerId = '00000000-0000-4000-8000-000000000001'
 const applicationId = '00000000-0000-4000-8000-000000000002'
@@ -133,6 +139,9 @@ describe('PrismaPartnerApplicationRepository.create', () => {
         transaction.application.create.mockResolvedValueOnce(application)
 
         await expect(repository.create(application, apiKey)).resolves.toBe(application)
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Creating partner application', partnerId, applicationId }],
+        ])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.partner.findUnique.mock.calls).toStrictEqual([[parentLookup]])
         expect(transaction.application.create.mock.calls).toStrictEqual([
@@ -329,6 +338,13 @@ describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => 
 
         const result = await repository.updateWebhookConfiguration(context, input)
 
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Updating application webhook configuration', partnerId, applicationId }],
+        ])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
+        expect(jest.mocked(logger.log).mock.invocationCallOrder[0]).toBeLessThan(
+            transaction.application.update.mock.invocationCallOrder[0],
+        )
         expect(result).toStrictEqual(
             givenPublicConfiguration({
                 collectionWebhookUrl: input.collectionWebhookUrl,
@@ -399,6 +415,16 @@ describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => 
             repository.updateWebhookConfiguration(context, input),
             new ValidationError({ webhookSecret: ['Webhook secret is required when a webhook URL is configured'] }),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Application webhook configuration rejected without a signing secret',
+                    partnerId,
+                    applicationId,
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expectNoWrites(transaction)
     })
 
@@ -419,6 +445,10 @@ describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => 
             repository.updateWebhookConfiguration(context, { webhookSecret: 's'.repeat(32) }),
             new ForbiddenError(),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Application action rejected for inactive application', partnerId, applicationId }],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expectNoWrites(transaction)
     })
 })
@@ -453,6 +483,11 @@ describe('PrismaPartnerApplicationRepository key operations', () => {
         transaction.apiKey.create.mockResolvedValueOnce(givenApiKey())
 
         await expect(repository.rotateApiKey(context, givenApiKey(), currentApiKeyId)).resolves.toBeUndefined()
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Rotating application API key', partnerId, applicationId }],
+            [{ message: 'Application API key rotated', partnerId, applicationId }],
+        ])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         expect(transaction.apiKey.findFirst.mock.calls).toStrictEqual([
             [{ where: { id: currentApiKeyId, partnerId, applicationId, active: true }, select: { id: true } }],
         ])
@@ -467,6 +502,16 @@ describe('PrismaPartnerApplicationRepository key operations', () => {
         transaction.apiKey.findFirst.mockResolvedValueOnce(null)
 
         await expectAdminError(repository.rotateApiKey(context, givenApiKey(), 'old-key-id'), new ForbiddenError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Application API key rotation rejected for an unavailable current key',
+                    partnerId,
+                    applicationId,
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expect(transaction.apiKey.findFirst.mock.calls).toStrictEqual([
             [{ where: { id: 'old-key-id', partnerId, applicationId, active: true }, select: { id: true } }],
         ])
@@ -488,6 +533,10 @@ describe('PrismaPartnerApplicationRepository key operations', () => {
             transaction.apiKey.updateMany.mockResolvedValueOnce({ count })
 
             await expect(repository.revokeApiKey(context)).resolves.toBeUndefined()
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                [{ message: 'Revoking application API keys', partnerId, applicationId }],
+                [{ message: 'Application API key revocation completed', partnerId, applicationId }],
+            ])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.apiKey.updateMany.mock.calls).toStrictEqual([[disableKeys]])
             expect(transaction.apiKey.create.mock.calls).toStrictEqual([])
@@ -501,6 +550,9 @@ describe('PrismaPartnerApplicationRepository key operations', () => {
         transaction.apiKey.create.mockRejectedValueOnce(error)
 
         await expect(repository.rotateApiKey(context, givenApiKey())).rejects.toBe(error)
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Rotating application API key', partnerId, applicationId }],
+        ])
         expect(transaction.apiKey.updateMany.mock.calls).toStrictEqual([[disableKeys]])
         expect(transaction.apiKey.create.mock.calls).toStrictEqual([
             [{ data: { ...givenApiKey(), partnerId, applicationId } }],
@@ -519,6 +571,10 @@ describe.each(['create', 'update', 'configuration', 'rotation', 'revocation'])(
             transaction.partner.findUnique.mockResolvedValueOnce(parent)
 
             await expectAdminError(givenMutation(repository, operation), error)
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                [{ message: `Application action rejected for ${parent ? 'inactive' : 'missing'} partner`, partnerId }],
+            ])
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.partner.findUnique.mock.calls).toStrictEqual([[parentLookup]])
             expect(transaction.application.findFirst.mock.calls).toStrictEqual([])
@@ -534,6 +590,9 @@ describe.each(['create', 'update', 'configuration', 'rotation', 'revocation'])(
                 )
 
                 await expectAdminError(givenMutation(repository, operation), new ConflictError())
+                expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                    [{ message: 'Application transaction conflicted' }],
+                ])
                 expect(transaction.partner.findUnique.mock.calls).toStrictEqual([])
                 expectNoWrites(transaction)
             },
@@ -545,6 +604,7 @@ describe.each(['create', 'update', 'configuration', 'rotation', 'revocation'])(
             database.$transaction.mockRejectedValueOnce(error)
 
             await expect(givenMutation(repository, operation)).rejects.toBe(error)
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expectNoWrites(transaction)
         })
     },
@@ -559,6 +619,16 @@ describe.each(['update', 'configuration', 'rotation', 'revocation'])(
             transaction.application.findFirst.mockResolvedValueOnce(null)
 
             await expectAdminError(givenMutation(repository, operation), new NotFoundError())
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: 'Application action rejected for missing or unowned application',
+                        partnerId,
+                        applicationId,
+                    },
+                ],
+            ])
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
             expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
             expectNoWrites(transaction)
         })

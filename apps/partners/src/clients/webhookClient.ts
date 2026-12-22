@@ -4,6 +4,7 @@ import { lookup } from 'node:dns/promises'
 import type { ClientRequest, IncomingMessage } from 'node:http'
 import { request, type RequestOptions } from 'node:https'
 import { BlockList, isIP } from 'node:net'
+import { logger } from '../logger'
 import { decryptWebhookSecret } from './webhookSecrets'
 
 export type WebhookClientDependencies = {
@@ -108,16 +109,24 @@ export async function deliverPaymentWebhook(
         let incomingResponse: IncomingMessage | undefined
         let finished = false
 
-        const finish = (error?: Error) => {
+        const finish = (error?: Error, failureLogged = false) => {
             if (finished) return
             finished = true
             clearTimeout(timer)
             if (error) {
+                if (!failureLogged) {
+                    logger.error({ message: 'Payment webhook delivery failed', eventId: input.eventId })
+                }
                 outgoingRequest?.destroy()
                 incomingResponse?.destroy()
                 reject(error)
                 return
             }
+            logger.log({
+                message: 'Payment webhook delivered',
+                eventId: input.eventId,
+                status: incomingResponse?.statusCode,
+            })
             resolve()
         }
 
@@ -126,17 +135,22 @@ export async function deliverPaymentWebhook(
         const send = async () => {
             let addresses: LookupAddress[]
             try {
+                logger.debug({ message: 'Resolving payment webhook destination', eventId: input.eventId })
                 addresses = literalFamily
                     ? [{ address: hostname, family: literalFamily }]
                     : await dependencies.lookup(hostname, { all: true, verbatim: true })
             } catch {
-                finish(new Error('Webhook DNS lookup failed'))
+                if (!finished) {
+                    logger.error({ message: 'Payment webhook DNS lookup failed', eventId: input.eventId })
+                }
+                finish(new Error('Webhook DNS lookup failed'), true)
                 return
             }
 
             if (finished) return
             if (!addresses.length || addresses.some((address) => !isPublicAddress(address))) {
-                finish(new Error('Webhook destination is not public'))
+                logger.warn({ message: 'Payment webhook DNS destination rejected', eventId: input.eventId })
+                finish(new Error('Webhook destination is not public'), true)
                 return
             }
 
@@ -144,6 +158,7 @@ export async function deliverPaymentWebhook(
             try {
                 const timestamp = Math.floor(dependencies.now() / 1000).toString()
                 const signature = createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex')
+                logger.log({ message: 'Sending payment webhook', eventId: input.eventId })
                 outgoingRequest = dependencies.request(
                     {
                         protocol: 'https:',
@@ -193,7 +208,14 @@ export async function deliverPaymentWebhook(
                                 response.statusCode < 200 ||
                                 response.statusCode >= 300
                             ) {
-                                finish(new Error('Webhook delivery returned a non-success status'))
+                                if (!finished) {
+                                    logger.warn({
+                                        message: 'Payment webhook HTTP response rejected',
+                                        eventId: input.eventId,
+                                        status: response.statusCode,
+                                    })
+                                }
+                                finish(new Error('Webhook delivery returned a non-success status'), true)
                                 return
                             }
                             finish()

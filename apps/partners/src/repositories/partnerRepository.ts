@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import type { Partner, PartnerApiKey, PartnerCursor, PartnerRepository, UpdatePartner } from '@slide/core'
 import { ConflictError } from '@slide/core'
 import { Database } from '../database'
+import { logger } from '../logger'
 
 const partnerAttributes = { id: true, name: true, email: true, active: true, createdAt: true } as const
 
@@ -11,6 +12,7 @@ export class PrismaPartnerRepository implements PartnerRepository {
     constructor(private readonly database: Database) {}
 
     async create(partner: Partner, apiKey: PartnerApiKey) {
+        logger.log({ message: 'Creating partner', partnerId: partner.id })
         return this.database.partner.create({
             data: { ...partner, apiKeys: { create: apiKey } },
             select: partnerAttributes,
@@ -38,6 +40,7 @@ export class PrismaPartnerRepository implements PartnerRepository {
     }
 
     async update(partnerId: string, input: UpdatePartner) {
+        logger.log({ message: 'Updating partner', partnerId })
         const partners = await this.database.partner.updateManyAndReturn({
             where: { id: partnerId },
             data: input,
@@ -48,18 +51,21 @@ export class PrismaPartnerRepository implements PartnerRepository {
 
     async rotateApiKey(partnerId: string, apiKey: PartnerApiKey) {
         try {
-            return await this.database.$transaction(
+            const result = await this.database.$transaction(
                 async (transaction) => {
                     const partner = await transaction.partner.findUnique({
                         where: { id: partnerId },
                         select: { active: true },
                     })
                     if (!partner) {
+                        logger.warn({ message: 'Partner API key rotation rejected for missing partner', partnerId })
                         return 'notFound' as const
                     }
                     if (!partner.active) {
+                        logger.warn({ message: 'Partner API key rotation rejected for inactive partner', partnerId })
                         return 'inactive' as const
                     }
+                    logger.log({ message: 'Rotating partner API key', partnerId })
                     await transaction.apiKey.updateMany({
                         where: { partnerId, applicationId: null, active: true },
                         data: { active: false },
@@ -69,8 +75,13 @@ export class PrismaPartnerRepository implements PartnerRepository {
                 },
                 { isolationLevel: 'Serializable' },
             )
+            if (result === 'rotated') {
+                logger.log({ message: 'Partner API key rotated', partnerId })
+            }
+            return result
         } catch (error) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+                logger.warn({ message: 'Partner API key rotation transaction conflicted', partnerId })
                 throw new ConflictError()
             }
             throw error

@@ -11,7 +11,9 @@ import {
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
 jest.mock('../../../src/clients/webhookClient', () => ({ deliverPaymentWebhook: jest.fn() }))
-jest.mock('../../../src/logger', () => ({ logger: { error: jest.fn() } }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
 
 const originalWorkerEnabled = process.env.WORKER_ENABLED
 

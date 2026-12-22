@@ -35,10 +35,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
             Object.hasOwn(parserErrorStatuses, error.type)
         ) {
             const statusCode = parserErrorStatuses[error.type]
+            logger.warn({ message: 'Rejecting malformed HTTP request', statusCode })
             this.respond(response, statusCode, { message: responseMessages[statusCode] })
             return
         }
         if (error instanceof ValidationError) {
+            logger.warn({ message: 'Returning request validation error', statusCode: error.statusCode })
             this.respond(response, error.statusCode, {
                 message: error.message,
                 validationErrors: error.validationErrors,
@@ -46,10 +48,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
             return
         }
         if (error instanceof ApplicationError) {
+            logger.warn({ message: 'Returning application error response', statusCode: error.statusCode })
             this.respond(response, error.statusCode, { message: error.message })
             return
         }
         if (error instanceof HttpException && responseMessages[error.getStatus()]) {
+            logger.warn({ message: 'Returning mapped HTTP error response', statusCode: error.getStatus() })
             this.respond(response, error.getStatus(), { message: responseMessages[error.getStatus()] })
             return
         }
@@ -64,6 +68,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
             response.status(500).json(ErrorResponseSchema.parse(internalError()))
             return
         }
+        logger.debug({ message: 'Sending partner error response', statusCode })
         response.status(statusCode).json(parsed.data)
     }
 }

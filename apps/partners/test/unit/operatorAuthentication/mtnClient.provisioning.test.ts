@@ -1,9 +1,10 @@
 import type { PaymentType } from '@slide/core'
 import { ConflictError, ServiceUnavailableError, ValidationError } from '@slide/core'
 import { PaymentProviders } from '../../../src/clients/paymentProviders'
+import { logger } from '../../../src/logger'
 import {
-    expectMtnSandboxNoLogs,
     expectMtnSandboxProvisioningError,
+    expectMtnSandboxSafeLogs,
     givenMtnSandboxApiKeyRequest,
     givenMtnSandboxApiKeyResponse,
     givenMtnSandboxApiUserId,
@@ -12,6 +13,16 @@ import {
     givenMtnSandboxParams,
 } from './givenMtnSandbox'
 import { givenOperatorTokenResponse, givenPendingOperatorTokenResponse } from './givenOperatorToken'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
+
+beforeEach(() => {
+    jest.resetAllMocks()
+})
 
 it('constructs provisioning without configuration or fetching', () => {
     const { dependencies } = givenMtnSandboxClient({ environment: '' })
@@ -38,6 +49,15 @@ describe.each<{
         expect(dependencies.fetch.mock.calls).toStrictEqual([
             givenMtnSandboxApiUserRequest(apiUserId, 'callbacks.example.test', subscriptionKey),
         ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Creating MTN sandbox API user', operator: 'mtn', type }],
+            [{ message: 'MTN sandbox API user created', operator: 'mtn', type }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
+        expect(mockedLogger.log.mock.invocationCallOrder[0]).toBeLessThan(
+            dependencies.fetch.mock.invocationCallOrder[0],
+        )
     })
 
     it('generates a UUIDv4 matching the outgoing reference header', async () => {
@@ -98,7 +118,7 @@ describe.each<{
         const apiUserId = givenMtnSandboxApiUserId()
         dependencies.fetch.mockResolvedValueOnce(givenMtnSandboxApiKeyResponse())
 
-        await expectMtnSandboxNoLogs(async () => {
+        await expectMtnSandboxSafeLogs(async () => {
             await expect(client.createSandboxApiKey(type, apiUserId)).resolves.toBe('fixture-api-key')
         })
         expect(dependencies.fetch.mock.calls).toStrictEqual([givenMtnSandboxApiKeyRequest(apiUserId, subscriptionKey)])
@@ -113,7 +133,7 @@ describe.each<{
             .mockResolvedValueOnce(new Response(null, { status: 201 }))
             .mockResolvedValueOnce(givenMtnSandboxApiKeyResponse())
 
-        await expectMtnSandboxNoLogs(async () => {
+        await expectMtnSandboxSafeLogs(async () => {
             await expect(client.createSandboxApiUser(type, apiUserId)).resolves.toStrictEqual({ apiUserId })
             await expect(client.createSandboxApiKey(type, apiUserId)).resolves.toBe('fixture-api-key')
         })
@@ -125,6 +145,10 @@ describe.each<{
         expect(() => new PaymentProviders().get('mtn')).toThrow(
             new ServiceUnavailableError('mtn provider is not configured'),
         )
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [{ message: 'MTN authentication credentials rejected', operator: 'mtn', type }],
+            [{ message: 'Payment provider is not configured', operator: 'mtn' }],
+        ])
         expect(params).toStrictEqual(originalParams)
         expect(dependencies.fetch.mock.calls).toStrictEqual([
             givenMtnSandboxApiUserRequest(apiUserId, undefined, subscriptionKey),
@@ -145,6 +169,10 @@ describe.each<{
                     new ServiceUnavailableError('mtn sandbox provisioning is not configured'),
                 )
                 expect(dependencies.fetch.mock.calls).toStrictEqual([])
+                expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                    [{ message: 'MTN sandbox provisioning configuration rejected', operator: 'mtn' }],
+                ])
+                expect(mockedLogger.log.mock.calls).toStrictEqual([])
             },
         )
 
@@ -179,7 +207,7 @@ describe.each<{
             const { client, dependencies } = givenMtnSandboxClient(params)
             dependencies.fetch.mockResolvedValueOnce(new Response('fixture-upstream-secret', { status: 409 }))
 
-            await expectMtnSandboxNoLogs(async () => {
+            await expectMtnSandboxSafeLogs(async () => {
                 await expectMtnSandboxProvisioningError(
                     client[operation](type, givenMtnSandboxApiUserId()),
                     new ConflictError('MTN sandbox resource already exists'),
@@ -195,6 +223,10 @@ describe.each<{
 
             await expectMtnSandboxProvisioningError(client[operation](type, givenMtnSandboxApiUserId()))
             expect(dependencies.fetch).toHaveBeenCalledTimes(1)
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([
+                [{ message: 'MTN sandbox provisioning HTTP response rejected', operator: 'mtn', status: 202 }],
+            ])
+            expect(mockedLogger.error.mock.calls).toStrictEqual([])
         })
     })
 })

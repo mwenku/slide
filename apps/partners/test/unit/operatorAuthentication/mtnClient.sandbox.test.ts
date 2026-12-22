@@ -1,7 +1,7 @@
 import { ConflictError, ServiceUnavailableError, ValidationError } from '@slide/core'
 import {
-    expectMtnSandboxNoLogs,
     expectMtnSandboxProvisioningError,
+    expectMtnSandboxSafeLogs,
     givenMtnSandboxApiKeyRequest,
     givenMtnSandboxApiKeyResponse,
     givenMtnSandboxApiUserId,
@@ -162,7 +162,7 @@ describe('MtnClient sandbox provisioning', () => {
             }),
         )
 
-        await expectMtnSandboxNoLogs(async () => {
+        await expectMtnSandboxSafeLogs(async () => {
             await expectMtnSandboxProvisioningError(client.createSandboxApiKey('collection', apiUserId))
         })
         expect(dependencies.fetch.mock.calls).toStrictEqual([request])
@@ -189,7 +189,7 @@ describe('MtnClient sandbox provisioning', () => {
         const { client, dependencies } = givenMtnSandboxClient()
         dependencies.fetch.mockResolvedValueOnce(new Response(body, { status: 201 }))
 
-        await expectMtnSandboxNoLogs(async () => {
+        await expectMtnSandboxSafeLogs(async () => {
             await expectMtnSandboxProvisioningError(
                 client.createSandboxApiKey('collection', givenMtnSandboxApiUserId()),
             )
@@ -375,7 +375,7 @@ describe.each(['createSandboxApiUser', 'createSandboxApiKey'] as const)('%s safe
             })
             dependencies.fetch.mockResolvedValueOnce(response)
 
-            await expectMtnSandboxNoLogs(async () => {
+            await expectMtnSandboxSafeLogs(async () => {
                 await expectMtnSandboxProvisioningError(client[operation]('collection', givenMtnSandboxApiUserId()))
             })
             expect(cancel.mock.calls).toStrictEqual([[undefined]])
@@ -431,7 +431,7 @@ describe.each(['createSandboxApiUser', 'createSandboxApiKey'] as const)('%s safe
         const { client, dependencies } = givenMtnSandboxClient()
         dependencies.fetch.mockRejectedValueOnce(error)
 
-        await expectMtnSandboxNoLogs(async () => {
+        await expectMtnSandboxSafeLogs(async () => {
             await expectMtnSandboxProvisioningError(client[operation]('collection', givenMtnSandboxApiUserId()))
         })
         expect(dependencies.fetch).toHaveBeenCalledTimes(1)

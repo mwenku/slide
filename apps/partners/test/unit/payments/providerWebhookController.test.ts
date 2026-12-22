@@ -13,6 +13,7 @@ import type { Request } from 'express'
 import 'reflect-metadata'
 import { PaymentProviders } from '../../../src/clients/paymentProviders'
 import { ProviderWebhookController } from '../../../src/handlers/payments/providerWebhookController'
+import { logger } from '../../../src/logger'
 import type { PrismaPaymentRepository } from '../../../src/repositories/paymentRepository'
 import {
     expectPaymentHttpError,
@@ -26,6 +27,11 @@ import {
 } from './givenPaymentHttp'
 
 jest.mock('../../../src/repositories/paymentRepository', () => ({ PrismaPaymentRepository: class {} }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 type InvalidNotification = { changes: Record<string, unknown>; errors: Record<string, string[]> }
 
@@ -100,6 +106,7 @@ describe.each([
             expect(provider.parseNotification.mock.calls[0][0]).toBe(request.rawBody)
             expect(provider.parseNotification.mock.calls[0][1]).toBe(request.headers)
             expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification]] })
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         },
     )
 
@@ -161,6 +168,9 @@ describe.each([
         await expect(controller[method](request)).rejects.toStrictEqual(
             new Error('Provider notification operator mismatch'),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Provider notification rejected for operator mismatch', type: operator }],
+        ])
         expect(providers.get.mock.calls).toStrictEqual([[operator]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers]])
         expectPaymentHttpRepositoryCalls(repository)

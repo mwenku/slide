@@ -8,6 +8,7 @@ import { postPartnerApplicationApiKey } from '../../../src/handlers/applications
 import { getPartnerConfig } from '../../../src/handlers/partner/getPartnerConfig'
 import { patchPartnerConfig } from '../../../src/handlers/partner/patchPartnerConfig'
 import { postPartnerApiKey } from '../../../src/handlers/partner/postPartnerApiKey'
+import { logger } from '../../../src/logger'
 import {
     expectApplicationError,
     expectNoApplicationRepositoryCalls,
@@ -21,6 +22,12 @@ import {
     givenEncodedApplicationCursor,
     givenStoredApplication,
 } from './givenApplications'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const context = givenApplicationContext()
 const invalidIdentifier = { appId: ['Invalid UUID'] }
@@ -248,6 +255,7 @@ describe('getPartnerApplication', () => {
             data: { application },
         })
         expect(repository.get.mock.calls).toStrictEqual([[context]])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
     })
 
     it.each(['', 'invalid', `${context.applicationId} `])(
@@ -271,6 +279,9 @@ describe('getPartnerApplication', () => {
             getPartnerApplication(context.partnerId, context.applicationId, repository),
             new NotFoundError(),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Application lookup rejected for missing or unowned application', ...context }],
+        ])
         expect(repository.get.mock.calls).toStrictEqual([[context]])
     })
 
@@ -448,6 +459,7 @@ describe('getPartnerConfig', () => {
         repository.getConfig.mockResolvedValueOnce(config)
 
         await expect(getPartnerConfig(context, repository)).resolves.toStrictEqual({ message: 'Ok', data: { config } })
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         expect(repository.getConfig.mock.calls).toStrictEqual([[context]])
     })
 
@@ -456,6 +468,9 @@ describe('getPartnerConfig', () => {
         repository.getConfig.mockResolvedValueOnce(null)
 
         await expectApplicationError(getPartnerConfig(context, repository), new NotFoundError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Application configuration lookup rejected for unavailable application', ...context }],
+        ])
         expect(repository.getConfig.mock.calls).toStrictEqual([[context]])
     })
 

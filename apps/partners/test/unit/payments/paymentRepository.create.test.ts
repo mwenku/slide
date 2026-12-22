@@ -3,6 +3,7 @@ import { ApplicationError, ConflictError, ForbiddenError, ServiceUnavailableErro
 import { PaymentProviders } from '../../../src/clients/paymentProviders'
 import { postCollection } from '../../../src/handlers/payments/postCollection'
 import { postPayout } from '../../../src/handlers/payments/postPayout'
+import { logger } from '../../../src/logger'
 import {
     applicationLookup,
     context,
@@ -21,6 +22,11 @@ import {
 } from './givenPaymentRepository'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const paymentTypes: PaymentType[] = ['collection', 'payout']
 const reservation = {
@@ -111,6 +117,16 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
         await expect(
             repository.create(request, type, givenPaymentInput(), idempotencyKey, requestDigest, false),
         ).resolves.toStrictEqual(givenPaymentRecord({ type }))
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            ...(type === 'payout' ? [[{ message: 'Reserving payout collateral', ...context, type }]] : []),
+            ...(type === 'payout' ? [[{ message: 'Payout collateral reservation accepted', ...context, type }]] : []),
+            [{ message: 'Creating payment', ...context, type }],
+            [{ message: 'Enqueuing payment submission', paymentId, type }],
+        ])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
+        expect(jest.mocked(logger.log).mock.invocationCallOrder[type === 'payout' ? 2 : 0]).toBeLessThan(
+            transaction.payment.create.mock.invocationCallOrder[0],
+        )
         expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
         expect(transaction.payment.create.mock.calls).toStrictEqual([
             [
@@ -155,6 +171,10 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
             repository.create(context, type, givenPaymentInput(), idempotencyKey, requestDigest, false),
             new ForbiddenError(),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Payment creation rejected for unavailable application', ...context, type }],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
         expectNoPaymentWrites(transaction)
@@ -171,6 +191,12 @@ describe('PrismaPaymentRepository payout reservation', () => {
             repository.create(context, 'payout', givenPaymentInput(), idempotencyKey, requestDigest, false),
             new ApplicationError(409, 'Insufficient collateral'),
         )
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Reserving payout collateral', ...context, type: 'payout' }],
+        ])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Payout rejected for insufficient collateral', ...context, type: 'payout' }],
+        ])
         expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
         expect(transaction.partner.updateMany.mock.calls).toStrictEqual([[reservation]])
         expect(transaction.partner.update.mock.calls).toStrictEqual([])
@@ -282,6 +308,18 @@ describe('PrismaPaymentRepository creation conflicts', () => {
         await expect(
             repository.create(context, 'payout', givenPaymentInput(), idempotencyKey, requestDigest, false),
         ).resolves.toStrictEqual(givenPaymentRecord({ type: 'payout' }))
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Replaying concurrent payment creation',
+                    applicationId: context.applicationId,
+                    paymentId,
+                    type: 'payout',
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(database.payment.findUnique.mock.calls).toStrictEqual([[idempotencyLookup]])
         expectNoPaymentWrites(transaction)
@@ -298,6 +336,17 @@ describe('PrismaPaymentRepository creation conflicts', () => {
                 repository.create(context, 'payout', givenPaymentInput(), idempotencyKey, requestDigest, false),
                 new ConflictError('Idempotency key is already used for different payment instructions'),
             )
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: 'Concurrent payment creation rejected for idempotency conflict',
+                        applicationId: context.applicationId,
+                        type: 'payout',
+                    },
+                ],
+            ])
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
             expect(database.payment.findUnique.mock.calls).toStrictEqual([[idempotencyLookup]])
             expectNoPaymentWrites(transaction)
         },
@@ -311,6 +360,15 @@ describe('PrismaPaymentRepository creation conflicts', () => {
             repository.create(context, 'payout', givenPaymentInput(), idempotencyKey, requestDigest, false),
             new ConflictError(),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Payment creation transaction conflicted',
+                    applicationId: context.applicationId,
+                    type: 'payout',
+                },
+            ],
+        ])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(database.payment.findUnique.mock.calls).toStrictEqual([])
         expectNoPaymentWrites(transaction)
@@ -325,6 +383,7 @@ describe('PrismaPaymentRepository creation conflicts', () => {
             await expect(
                 repository.create(context, 'collection', givenPaymentInput(), idempotencyKey, requestDigest, false),
             ).rejects.toBe(error)
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(database.payment.findUnique.mock.calls).toStrictEqual([])
             expectNoPaymentWrites(transaction)

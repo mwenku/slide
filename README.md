@@ -46,23 +46,21 @@ Use [apps/partners/.env.example](apps/partners/.env.example) as the configuratio
 
 ### Operator credentials and access tokens
 
-MTN's user ID, API key, and subscription keys are long-lived configuration. Keep them until they are rotated. The client uses them to obtain temporary access tokens when needed.
+MTN's user ID, API key, and product subscription keys are long-lived configuration. Keep them until they are rotated. The client uses them to obtain temporary access tokens when needed.
 
-The shared API-user configuration is:
+The MTN credential configuration is:
 
 - `MTN_API_USER_ID`: the MTN API user identifier used by both products.
 - `MTN_API_USER_API_KEY`: that user's API key, used by both products to acquire access tokens.
-- `MTN_API_USER_SUBSCRIPTION_KEY`: the subscription key used for sandbox API-user and API-key provisioning.
+- `MTN_API_COLLECTIONS_SUBSCRIPTION_KEY`: the Collection product's subscription key, used for its authentication, payment requests, and sandbox provisioning.
+- `MTN_API_DISBURSEMENTS_SUBSCRIPTION_KEY`: the Disbursement product's subscription key, used for payout authentication, payment requests, and sandbox provisioning.
 
-Product-specific configuration is:
+The remaining MTN settings are:
 
-- `MTN_COLLECTION_SUBSCRIPTION_KEY` and `MTN_PAYOUT_SUBSCRIPTION_KEY`: the product subscription keys required for Collection and Disbursement authentication and payment requests respectively. Slide uses the name `payout` for MTN's Disbursement product. The provisioning subscription key does not replace these settings.
-- `MTN_COLLECTION_USER_ID` and `MTN_PAYOUT_USER_ID`: optional overrides for the shared API user identifier.
-- `MTN_COLLECTION_CREDENTIAL` and `MTN_PAYOUT_CREDENTIAL`: optional overrides for the shared API key. Configure each product's user and credential overrides together when using a different API user.
 - `MTN_ENVIRONMENT`: explicitly selects `sandbox` or `production`.
 - `MTN_CALLBACK_HOST`: optional hostname used during sandbox user provisioning.
 
-Blank or missing product user/credential overrides use the shared values. Sandbox provisioning uses the shared provisioning subscription key when configured, otherwise the selected product's subscription key. Production uses the country Partner Portal's User ID and Credential Token in the corresponding user and credential settings.
+Both product clients use the same configured user ID and API key, with their respective product subscription key. Slide uses the name `payout` for MTN's Disbursement product. Production uses the country Partner Portal's User ID and Credential Token in the corresponding shared user and API-key settings.
 
 Access tokens belong to the running client, so there is no access-token environment variable. [MtnClient](apps/partners/src/clients/mtnClient.ts) keeps a separate token cache for collections and payouts. The shared [OperatorToken](apps/partners/utils/operatorToken.ts) helper reuses a valid token, shares concurrent refresh requests, and reacquires a token shortly before its `expires_in` lifetime ends. Refresh happens on demand.
 
@@ -147,7 +145,9 @@ AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:mtn:payouts
 AWS_PROFILE=cc-dev PREFIX=mwelwa make test NPM_CMD=test:int:mtn
 ```
 
-These suites contact MTN's sandbox and run independently of PostgreSQL. They require `MTN_ENVIRONMENT=sandbox` and the selected products' subscription keys. Their helper provisions fresh sandbox users and API keys, keeps those credentials and access tokens in memory, and leaves `.env` unchanged. It does not delete the users it creates. Stored user IDs and API keys can remain blank for these tests.
+These suites contact MTN's sandbox and run independently of PostgreSQL. They require `MTN_ENVIRONMENT=sandbox` and the selected product's subscription key: `MTN_API_COLLECTIONS_SUBSCRIPTION_KEY` for collections, or `MTN_API_DISBURSEMENTS_SUBSCRIPTION_KEY` for payouts. The combined suite requires both keys. Their helper provisions fresh sandbox users and API keys, keeps those credentials and access tokens in memory, and leaves `.env` unchanged. It does not delete the users it creates. Stored user IDs and API keys can remain blank for these tests.
+
+For collection and payout, coverage includes explicit and generated user provisioning, first key creation and authentication, duplicate users, keys for nonexistent users, token caching and invalidation, payment submission and duplicate references, final and pending statuses, unknown references, incorrect credentials, and local input validation. The combined MTN suite also exercises token cache isolation and authentication failures with both products configured. API keys are created once per fresh test user; configured user credentials are never used or rotated.
 
 Live MTN suites are separate from `test:int:all`. Read [givenMtnSandbox.ts](apps/partners/test/integration/mtn/givenMtnSandbox.ts) and [mtnSandboxContract.ts](apps/partners/test/integration/mtn/mtnSandboxContract.ts) before changing their setup or scenarios.
 

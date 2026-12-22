@@ -1,4 +1,4 @@
-import { ValidationError } from '@slide/core'
+import { NotFoundError, ValidationError } from '@slide/core'
 import { lastValueFrom, of, throwError } from 'rxjs'
 import { HealthController } from '../../../src/handlers/health/getHealth'
 import { PaymentController } from '../../../src/handlers/payments/paymentController'
@@ -7,9 +7,59 @@ import { logger } from '../../../src/logger'
 import { givenPartnerResponse, givenSchemaValidation } from './givenSchemaValidation'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
-jest.mock('../../../src/logger', () => ({ logger: { error: jest.fn() } }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
 
 describe('SchemaValidationInterceptor', () => {
+    it('records request handling and completion without recording the response body', async () => {
+        const log = jest.fn()
+        const warn = jest.fn()
+        logger.log = log
+        logger.warn = warn
+        const { interceptor, context, next } = givenSchemaValidation()
+
+        await lastValueFrom(interceptor.intercept(context, next))
+
+        expect(log.mock.calls).toStrictEqual([
+            [{ message: 'Handling partner request', handler: 'getAdminPartner' }],
+            [{ message: 'Partner request completed', handler: 'getAdminPartner' }],
+        ])
+        expect(warn.mock.calls).toStrictEqual([])
+    })
+
+    it('records the validation rejection flow before invoking the handler', () => {
+        const log = jest.fn()
+        const warn = jest.fn()
+        logger.log = log
+        logger.warn = warn
+        const { interceptor, context, next } = givenSchemaValidation(undefined, undefined, {
+            body: { privateValue: 'private-input' },
+        })
+
+        expect(() => interceptor.intercept(context, next)).toThrow(ValidationError)
+
+        expect(log.mock.calls).toStrictEqual([[{ message: 'Handling partner request', handler: 'getAdminPartner' }]])
+        expect(warn.mock.calls).toStrictEqual([
+            [{ message: 'Rejecting request validation', handler: 'getAdminPartner' }],
+        ])
+        expect(next.handle.mock.calls).toStrictEqual([])
+    })
+
+    it('records failed handler flow using its public status only', async () => {
+        const warn = jest.fn()
+        logger.warn = warn
+        const { interceptor, context, next } = givenSchemaValidation()
+        const error = new NotFoundError()
+        next.handle.mockReturnValueOnce(throwError(() => error))
+
+        await expect(lastValueFrom(interceptor.intercept(context, next))).rejects.toBe(error)
+
+        expect(warn.mock.calls).toStrictEqual([
+            [{ message: 'Partner request failed', handler: 'getAdminPartner', statusCode: 404 }],
+        ])
+    })
+
     it('validates the response after serializing dates into the public JSON contract', async () => {
         const { interceptor, context, next } = givenSchemaValidation()
 
@@ -74,8 +124,8 @@ describe('SchemaValidationInterceptor', () => {
         )
         expect(logError.mock.calls).toStrictEqual([
             [
-                'Response contract validation failed',
                 {
+                    message: 'Response contract validation failed',
                     handler: 'getAdminPartner',
                     issues: [{ path, code }],
                 },

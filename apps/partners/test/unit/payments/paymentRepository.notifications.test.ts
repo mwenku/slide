@@ -1,6 +1,7 @@
 import type { PaymentStatus, PaymentType } from '@slide/core'
 import { ConflictError, NotFoundError } from '@slide/core'
 import { z } from 'zod'
+import { logger } from '../../../src/logger'
 import {
     context,
     expectNoPaymentWrites,
@@ -18,6 +19,11 @@ import {
 } from './givenPaymentRepository'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const paymentTypes: PaymentType[] = ['collection', 'payout']
 const notificationStatuses: Exclude<PaymentStatus, 'created'>[] = ['pending', 'unknown', 'successful', 'failed']
@@ -73,6 +79,91 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             await expect(repository.applyProviderNotification(givenNotification({ status }))).resolves.toStrictEqual(
                 givenPaymentRecord({ type, status, providerReference: 'provider-123' }),
             )
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                ...(type === 'collection' && status === 'successful'
+                    ? [
+                          [
+                              {
+                                  message: 'Crediting collateral for successful collection',
+                                  partnerId: context.partnerId,
+                                  paymentId,
+                                  type,
+                                  status,
+                              },
+                          ],
+                      ]
+                    : []),
+                ...(type === 'collection' && status === 'successful'
+                    ? [
+                          [
+                              {
+                                  message: 'Collection collateral credit accepted',
+                                  partnerId: context.partnerId,
+                                  paymentId,
+                                  type,
+                                  status,
+                              },
+                          ],
+                      ]
+                    : []),
+                ...(type === 'payout' && (status === 'successful' || status === 'failed')
+                    ? [
+                          [
+                              {
+                                  message:
+                                      status === 'failed'
+                                          ? 'Releasing payout collateral'
+                                          : 'Settling payout collateral',
+                                  partnerId: context.partnerId,
+                                  paymentId,
+                                  status,
+                              },
+                          ],
+                      ]
+                    : []),
+                ...(type === 'payout' && (status === 'successful' || status === 'failed')
+                    ? [
+                          [
+                              {
+                                  message: 'Payout collateral settlement accepted',
+                                  partnerId: context.partnerId,
+                                  paymentId,
+                                  status,
+                              },
+                          ],
+                      ]
+                    : []),
+                [{ message: 'Updating payment from provider notification', paymentId, type, status }],
+                ...(status === 'successful' || status === 'failed'
+                    ? [
+                          [
+                              {
+                                  message: 'Enqueuing payment webhook delivery',
+                                  paymentId,
+                                  applicationId: context.applicationId,
+                                  type,
+                                  status,
+                              },
+                          ],
+                      ]
+                    : []),
+            ])
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual(
+                status === 'successful' || status === 'failed'
+                    ? []
+                    : [
+                          [
+                              {
+                                  message: 'Skipping payment webhook for nonterminal status',
+                                  paymentId,
+                                  applicationId: context.applicationId,
+                                  type,
+                                  status,
+                              },
+                          ],
+                      ],
+            )
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
             expect(transaction.partner.update.mock.calls).toStrictEqual(
@@ -136,6 +227,12 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
                 [notificationLookup],
             ])
             expectNoPaymentWrites(transaction)
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                [{ message: 'Ignoring provider notification for terminal payment', paymentId, type, status }],
+                [{ message: 'Ignoring provider notification for terminal payment', paymentId, type, status }],
+            ])
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         },
     )
 
@@ -199,6 +296,14 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             await expect(
                 repository.applyProviderNotification(givenNotification({ status: 'failed' })),
             ).resolves.toStrictEqual(givenPaymentRecord({ type, status: 'failed', providerReference: 'provider-123' }))
+            expect(logger.log).toHaveBeenLastCalledWith({
+                message: 'Skipping payment webhook without complete configuration',
+                paymentId,
+                applicationId: context.applicationId,
+                type,
+                status: 'failed',
+            })
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
             expect(transaction.payment.update.mock.calls).toStrictEqual([[givenPaymentUpdate(type, 'failed')]])
             expect(transaction.auditLog.create.mock.calls).toStrictEqual([[givenAudit(type, 'failed')]])
@@ -227,6 +332,10 @@ describe('PrismaPaymentRepository notification identity', () => {
         transaction.payment.findUnique.mockResolvedValueOnce(null)
 
         await expectPaymentError(repository.applyProviderNotification(givenNotification()), new NotFoundError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Provider notification rejected for missing payment', paymentId }],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
         expectNoPaymentWrites(transaction)
@@ -244,6 +353,18 @@ describe('PrismaPaymentRepository notification identity', () => {
             repository.applyProviderNotification(givenNotification()),
             new ConflictError('Provider notification does not match payment'),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Provider notification rejected for mismatched payment instructions',
+                    paymentId,
+                    type: 'collection',
+                    status: 'successful',
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
+        expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
         expectNoPaymentWrites(transaction)
     })
@@ -291,6 +412,17 @@ describe('PrismaPaymentRepository payout settlement guards', () => {
             repository.applyProviderNotification(givenNotification({ status })),
             new ConflictError('Payout collateral is not reserved'),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Payout settlement rejected without reserved collateral',
+                    partnerId: context.partnerId,
+                    paymentId,
+                    status,
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
         expectNoPaymentWrites(transaction)
     })
@@ -307,6 +439,26 @@ describe('PrismaPaymentRepository payout settlement guards', () => {
                 repository.applyProviderNotification(givenNotification({ status })),
                 new ConflictError('Payout collateral does not match the reservation'),
             )
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: status === 'failed' ? 'Releasing payout collateral' : 'Settling payout collateral',
+                        partnerId: context.partnerId,
+                        paymentId,
+                        status,
+                    },
+                ],
+            ])
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: 'Payout settlement rejected for collateral reservation mismatch',
+                        partnerId: context.partnerId,
+                        paymentId,
+                        status,
+                    },
+                ],
+            ])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
             expect(transaction.partner.updateMany.mock.calls).toStrictEqual([
                 [
@@ -347,6 +499,9 @@ describe('PrismaPaymentRepository notification failures', () => {
         database.$transaction.mockRejectedValueOnce(givenPrismaError(code))
 
         await expectPaymentError(repository.applyProviderNotification(givenNotification()), new ConflictError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Provider notification transaction conflicted', paymentId, status: 'successful' }],
+        ])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([])
         expectNoPaymentWrites(transaction)
@@ -359,6 +514,7 @@ describe('PrismaPaymentRepository notification failures', () => {
             database.$transaction.mockRejectedValueOnce(error)
 
             await expect(repository.applyProviderNotification(givenNotification())).rejects.toBe(error)
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([])
             expectNoPaymentWrites(transaction)

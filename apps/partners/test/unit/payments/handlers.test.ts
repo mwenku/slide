@@ -7,6 +7,7 @@ import { getApplicationTransaction } from '../../../src/handlers/payments/getTra
 import { getTransactions } from '../../../src/handlers/payments/getTransactions'
 import { postCollection } from '../../../src/handlers/payments/postCollection'
 import { postPayout } from '../../../src/handlers/payments/postPayout'
+import { logger } from '../../../src/logger'
 import {
     expectPaymentHttpError,
     expectPaymentHttpProviderCalls,
@@ -21,6 +22,12 @@ import {
     givenPaymentHttpRepository,
     givenPaymentHttpTransaction,
 } from './givenPaymentHttp'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const context = givenPaymentHttpContext()
 const idempotencyKey = 'payment-key-123'
@@ -65,6 +72,13 @@ describe.each([
                 create: [[context, type, input, key, givenPaymentHttpDigest(type, input), sandbox]],
             })
             expect(repository.create.mock.calls[0][0]).toBe(context)
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                [{ message: `Creating new ${type} submission`, ...context, type }],
+            ])
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
+            expect(jest.mocked(logger.log).mock.invocationCallOrder[0]).toBeLessThan(
+                repository.create.mock.invocationCallOrder[0],
+            )
             expect(providers.get.mock.calls).toStrictEqual([[operator]])
             expectPaymentHttpProviderCalls(provider)
         },
@@ -186,6 +200,18 @@ describe.each([
             await expect(
                 handler(context, givenPaymentHttpInput(), idempotencyKey, repository, providers),
             ).resolves.toStrictEqual({ message: 'Ok', data: { [field]: payment } })
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: `Replaying existing ${type}`,
+                        applicationId: context.applicationId,
+                        paymentId: payment.id,
+                        type,
+                    },
+                ],
+            ])
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expectPaymentHttpRepositoryCalls(repository, {
                 findByIdempotency: [[context.applicationId, type, idempotencyKey]],
             })
@@ -212,6 +238,18 @@ describe.each([
                 handler(context, givenPaymentHttpInput(changes), idempotencyKey, repository, providers),
                 new ConflictError('Idempotency key is already used for different payment instructions'),
             )
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+                [
+                    {
+                        message: `${type === 'collection' ? 'Collection' : 'Payout'} rejected for idempotency conflict`,
+                        applicationId: context.applicationId,
+                        paymentId: givenPaymentHttpRecord().id,
+                        type,
+                    },
+                ],
+            ])
+            expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
+            expect(jest.mocked(logger.debug).mock.calls).toStrictEqual([])
             expectPaymentHttpRepositoryCalls(repository, {
                 findByIdempotency: [[context.applicationId, type, idempotencyKey]],
             })
@@ -487,6 +525,7 @@ describe.each([
             data: { [field]: payment },
         })
         expectPaymentHttpRepositoryCalls(repository, { get: [[context.applicationId, type, payment.id]] })
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
     })
 
     it.each(['', 'invalid', `${givenPaymentHttpRecord().id} `])(
@@ -509,6 +548,16 @@ describe.each([
         repository.get.mockResolvedValueOnce(null)
 
         await expectPaymentHttpError(handler(otherContext, payment.id, repository), new NotFoundError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: `${type === 'collection' ? 'Collection' : 'Payout'} lookup rejected for missing or unowned payment`,
+                    applicationId: otherContext.applicationId,
+                    paymentId: payment.id,
+                    type,
+                },
+            ],
+        ])
         expectPaymentHttpRepositoryCalls(repository, { get: [[otherContext.applicationId, type, payment.id]] })
     })
 
@@ -664,6 +713,7 @@ describe('getApplicationTransaction', () => {
                 data: { transaction },
             })
             expectPaymentHttpRepositoryCalls(repository, { getTransaction: [[context.applicationId, transaction.id]] })
+            expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
         },
     )
 
@@ -690,6 +740,15 @@ describe('getApplicationTransaction', () => {
             getApplicationTransaction(otherContext, transaction.id, repository),
             new NotFoundError(),
         )
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'Transaction lookup rejected for missing or unowned transaction',
+                    applicationId: otherContext.applicationId,
+                    transactionId: transaction.id,
+                },
+            ],
+        ])
         expectPaymentHttpRepositoryCalls(repository, { getTransaction: [[otherContext.applicationId, transaction.id]] })
     })
 

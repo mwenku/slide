@@ -17,6 +17,7 @@ if (!Object.hasOwn(suites, suite)) {
 
 export default {
     ...configuration,
+    setupFilesAfterEnv: [],
     testMatch: suites[suite],
     testTimeout: suite.startsWith('mtn') ? 60000 : 30000,
 }

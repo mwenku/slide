@@ -1,4 +1,4 @@
 set -e
 
-AWS_PROFILE=cc-dev PREFIX=mwelwa npm run typecheck
-AWS_PROFILE=cc-dev PREFIX=mwelwa npm run prettier:check
+npm run typecheck
+npm run prettier

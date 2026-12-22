@@ -5,6 +5,7 @@ import {
     AirtelAuthenticationParamsSchema as authenticationParamsSchema,
     AirtelTokenRequestSchema as tokenRequestSchema,
 } from '../../zod-schemas'
+import { logger } from '../logger'
 
 export type AirtelClientParams = {
     tokenUrl: string
@@ -27,6 +28,7 @@ export class AirtelClient {
     async getAccessToken() {
         const params = authenticationParamsSchema.safeParse(this.params)
         if (!params.success) {
+            logger.warn({ message: 'Airtel authentication configuration rejected', operator: 'airtel' })
             throw new ServiceUnavailableError('airtel authentication is not configured')
         }
         const { tokenUrl, clientId, clientSecret } = params.data
@@ -36,6 +38,7 @@ export class AirtelClient {
             grant_type: 'client_credentials',
         })
         if (!request.success) {
+            logger.warn({ message: 'Airtel token request configuration rejected', operator: 'airtel' })
             throw new ServiceUnavailableError('airtel authentication is not configured')
         }
         this.token ??= new OperatorToken(

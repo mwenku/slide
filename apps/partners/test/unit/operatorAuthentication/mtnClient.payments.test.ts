@@ -1,7 +1,18 @@
 import { ApplicationError, ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '@slide/core'
 import { MtnClient, type MtnPaymentInput } from '../../../src/clients/mtnClient'
+import { logger } from '../../../src/logger'
 import { givenMtnClient, givenMtnClientParams, givenMtnTokenResponse } from './givenMtnClient'
 import { givenOperatorTokenStream } from './givenOperatorToken'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
+
+beforeEach(() => {
+    jest.resetAllMocks()
+})
 
 function givenMtnPaymentInput(overrides: Partial<MtnPaymentInput> = {}): MtnPaymentInput {
     return {
@@ -120,6 +131,16 @@ describe('MTN payments', () => {
         await expect(client.submitPayment(type, input)).resolves.toBeUndefined()
         expect(cancel.mock.calls).toStrictEqual([[undefined]])
         await expect(client.getPaymentStatus(type, input.referenceId)).resolves.toStrictEqual(paymentStatus)
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Requesting operator token', operator: 'mtn' }],
+            [{ message: 'Submitting MTN payment', operator: 'mtn', type, referenceId: input.referenceId }],
+            [{ message: 'MTN payment submitted', operator: 'mtn', type, referenceId: input.referenceId }],
+            [{ message: 'Reading MTN payment status', operator: 'mtn', type, referenceId: input.referenceId }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
+        expect(mockedLogger.log.mock.invocationCallOrder[1]).toBeLessThan(fetch.mock.invocationCallOrder[1])
+        expect(mockedLogger.log.mock.invocationCallOrder[3]).toBeLessThan(fetch.mock.invocationCallOrder[2])
 
         const headers = {
             Accept: 'application/json',
@@ -211,11 +232,26 @@ describe('MTN payments', () => {
     })
 
     it.each([
-        { method: 'POST', status: 200, error: new ServiceUnavailableError('mtn payment request failed') },
-        { method: 'POST', status: 409, error: new ConflictError('MTN payment reference already exists') },
-        { method: 'GET', status: 202, error: new ServiceUnavailableError('mtn payment status request failed') },
-        { method: 'GET', status: 404, error: new NotFoundError() },
-    ] as const)('handles $method HTTP $status without retrying', async ({ method, status, error }) => {
+        {
+            method: 'POST',
+            status: 200,
+            error: new ServiceUnavailableError('mtn payment request failed'),
+            message: 'MTN payment HTTP response rejected',
+        },
+        {
+            method: 'POST',
+            status: 409,
+            error: new ConflictError('MTN payment reference already exists'),
+            message: 'MTN payment reference conflict',
+        },
+        {
+            method: 'GET',
+            status: 202,
+            error: new ServiceUnavailableError('mtn payment status request failed'),
+            message: 'MTN payment HTTP response rejected',
+        },
+        { method: 'GET', status: 404, error: new NotFoundError(), message: 'MTN payment not found' },
+    ] as const)('handles $method HTTP $status without retrying', async ({ method, status, error, message }) => {
         const { client, fetch } = givenMtnPaymentClient()
         const { response, cancel } = givenOperatorTokenStream([], { open: true, status })
         fetch.mockResolvedValueOnce(response)
@@ -224,6 +260,18 @@ describe('MTN payments', () => {
 
         expect(cancel.mock.calls).toStrictEqual([[undefined]])
         expect(fetch).toHaveBeenCalledTimes(2)
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [
+                {
+                    message,
+                    operator: 'mtn',
+                    type: 'collection',
+                    referenceId: givenMtnPaymentInput().referenceId,
+                    status,
+                },
+            ],
+        ])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
     })
 
     describe.each([
@@ -237,6 +285,18 @@ describe('MTN payments', () => {
             await expectMtnPaymentError(requestMtnPayment(client, method), new ServiceUnavailableError(message))
 
             expect(fetch).toHaveBeenCalledTimes(2)
+            expect(mockedLogger.error.mock.calls).toStrictEqual([
+                [
+                    {
+                        message:
+                            method === 'POST' ? 'MTN payment submission failed' : 'MTN payment status request failed',
+                        operator: 'mtn',
+                        type: 'collection',
+                        referenceId: givenMtnPaymentInput().referenceId,
+                    },
+                ],
+            ])
+            expect(mockedLogger.warn.mock.calls).toStrictEqual([])
         })
 
         it('preserves an authentication failure without submitting a payment', async () => {
@@ -281,6 +341,17 @@ describe('MTN payments', () => {
         )
 
         expect(fetch).toHaveBeenCalledTimes(2)
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [
+                {
+                    message: 'MTN payment status response rejected',
+                    operator: 'mtn',
+                    type: 'collection',
+                    referenceId: givenMtnPaymentInput().referenceId,
+                },
+            ],
+        ])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([])
     })
 
     it.each([

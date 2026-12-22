@@ -4,7 +4,9 @@ import { ApplicationError, ConflictError, ForbiddenError, NotFoundError, Validat
 import { logger } from '../../../src/logger'
 import { ApiExceptionFilter } from '../../../src/middleware/apiExceptionFilter'
 
-jest.mock('../../../src/logger', () => ({ logger: { error: jest.fn() } }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
 
 function givenFilter() {
     const logError = jest.fn()

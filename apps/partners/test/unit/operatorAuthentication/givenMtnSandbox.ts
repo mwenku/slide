@@ -1,5 +1,6 @@
 import { ApplicationError, ServiceUnavailableError } from '@slide/core'
 import { MtnClient, type MtnClientParams } from '../../../src/clients/mtnClient'
+import { logger } from '../../../src/logger'
 import { givenOperatorTokenDependencies } from './givenOperatorToken'
 
 export function givenMtnSandboxApiUserId() {
@@ -70,22 +71,16 @@ export async function expectMtnSandboxProvisioningError(
     expect(error.cause).toBeUndefined()
 }
 
-export async function expectMtnSandboxNoLogs(action: () => Promise<void>) {
-    const originalConsole = globalThis.console
+export async function expectMtnSandboxSafeLogs(action: () => Promise<void>) {
+    const originalLogger = { log: logger.log, debug: logger.debug, warn: logger.warn, error: logger.error }
     const output = jest.fn()
-    globalThis.console = {
-        ...originalConsole,
-        debug: output,
-        error: output,
-        info: output,
-        log: output,
-        trace: output,
-        warn: output,
-    }
+    Object.assign(logger, { log: output, debug: output, warn: output, error: output })
     try {
         await action()
-        expect(output.mock.calls).toStrictEqual([])
+        expect(JSON.stringify(output.mock.calls)).not.toMatch(
+            /fixture-|private-|Authorization|Ocp-Apim|apiUserId|apiKey|access_token|https?:\/\//,
+        )
     } finally {
-        globalThis.console = originalConsole
+        Object.assign(logger, originalLogger)
     }
 }

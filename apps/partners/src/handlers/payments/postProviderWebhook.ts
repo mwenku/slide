@@ -1,6 +1,7 @@
 import type { Operator, PaymentProviderRegistry, PaymentRepository } from '@slide/core'
 import { ProviderNotificationSchema, validateInput } from '@slide/core'
 import { successResponse } from '../../../utils/endpointResponses'
+import { logger } from '../../logger'
 
 export async function postProviderWebhook(
     operator: Operator,
@@ -12,6 +13,7 @@ export async function postProviderWebhook(
     const provider = providers.get(operator)
     const parsed = await provider.parseNotification(rawBody, headers)
     if (parsed.operator !== operator) {
+        logger.warn({ message: 'Provider notification rejected for operator mismatch', type: operator })
         throw new Error('Provider notification operator mismatch')
     }
     const notification = validateInput(ProviderNotificationSchema, parsed)

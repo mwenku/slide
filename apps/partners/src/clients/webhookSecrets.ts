@@ -1,9 +1,11 @@
 import { ServiceUnavailableError } from '@slide/core'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { logger } from '../logger'
 
 function getEncryptionKey() {
     const encryptionKey = process.env.WEBHOOK_ENCRYPTION_KEY
     if (!encryptionKey || encryptionKey.length !== 64 || !/^[a-fA-F0-9]{64}$/.test(encryptionKey)) {
+        logger.warn({ message: 'Webhook encryption key configuration rejected' })
         throw new ServiceUnavailableError()
     }
     return Buffer.from(encryptionKey, 'hex')
@@ -34,6 +36,7 @@ export function decryptWebhookSecret(encrypted: string): string {
 
         return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8')
     } catch {
+        logger.warn({ message: 'Encrypted webhook secret rejected' })
         throw new Error('Invalid encrypted webhook secret')
     }
 }

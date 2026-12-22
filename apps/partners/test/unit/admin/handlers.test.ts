@@ -4,6 +4,7 @@ import { getAdminPartners } from '../../../src/handlers/admin/getAdminPartners'
 import { patchAdminPartner } from '../../../src/handlers/admin/patchAdminPartner'
 import { postAdminGeneratePartnerApiKey } from '../../../src/handlers/admin/postAdminGeneratePartnerApiKey'
 import { postAdminPartner } from '../../../src/handlers/admin/postAdminPartner'
+import { logger } from '../../../src/logger'
 import { givenPartner } from '../givenFixtures'
 import {
     expectAdminError,
@@ -13,6 +14,12 @@ import {
     givenEncodedAdminCursor,
     givenStoredAdminPartner,
 } from './givenAdmin'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const partnerId = '00000000-0000-4000-8000-000000000003'
 const input = { name: 'Partner', email: 'partner@example.com' }
@@ -100,6 +107,7 @@ describe('getAdminPartner', () => {
             data: { partner },
         })
         expect(repository.get.mock.calls).toStrictEqual([[partnerId]])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
     })
 
     it.each(['', 'invalid', `${partnerId} `])('rejects an invalid identifier %p before reading', async (identifier) => {
@@ -114,6 +122,9 @@ describe('getAdminPartner', () => {
         repository.get.mockResolvedValueOnce(null)
 
         await expectAdminError(getAdminPartner(partnerId, repository), new NotFoundError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Partner lookup rejected for missing partner', partnerId }],
+        ])
         expect(repository.get.mock.calls).toStrictEqual([[partnerId]])
     })
 
@@ -344,6 +355,7 @@ describe('patchAdminPartner', () => {
         })
         expect(repository.update.mock.calls).toStrictEqual([[partnerId, changes]])
         expect(repository.rotateApiKey).not.toHaveBeenCalled()
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
     })
 
     it.each<InvalidBody>([
@@ -386,6 +398,9 @@ describe('patchAdminPartner', () => {
         repository.update.mockResolvedValueOnce(null)
 
         await expectAdminError(patchAdminPartner(partnerId, body, repository), new NotFoundError())
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Partner update rejected for missing partner', partnerId }],
+        ])
         expect(repository.update.mock.calls).toStrictEqual([[partnerId, changes]])
     })
 

@@ -2,9 +2,15 @@ import { Prisma } from '@prisma/client'
 import type { Partner, PartnerApiKey, UpdatePartner } from '@slide/core'
 import { ConflictError } from '@slide/core'
 import type { Database } from '../../../src/database'
+import { logger } from '../../../src/logger'
 import { PrismaPartnerRepository } from '../../../src/repositories/partnerRepository'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+beforeEach(() => jest.resetAllMocks())
 
 const partnerAttributes = { id: true, name: true, email: true, active: true, createdAt: true }
 const transactionOptions = { isolationLevel: 'Serializable' }
@@ -80,6 +86,9 @@ describe('PrismaPartnerRepository.create', () => {
         database.partner.create.mockResolvedValueOnce(partner)
 
         await expect(repository.create(partner, apiKey)).resolves.toBe(partner)
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Creating partner', partnerId: partner.id }],
+        ])
         expect(database.partner.create.mock.calls).toStrictEqual([
             [{ data: { ...partner, apiKeys: { create: apiKey } }, select: partnerAttributes }],
         ])
@@ -246,6 +255,14 @@ describe('PrismaPartnerRepository.rotateApiKey', () => {
         transaction.apiKey.create.mockResolvedValueOnce({ ...apiKey, partnerId: partner.id, active: true })
 
         await expect(repository.rotateApiKey(partner.id, apiKey)).resolves.toBe('rotated')
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([
+            [{ message: 'Rotating partner API key', partnerId: partner.id }],
+            [{ message: 'Partner API key rotated', partnerId: partner.id }],
+        ])
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
+        expect(jest.mocked(logger.log).mock.invocationCallOrder[0]).toBeLessThan(
+            transaction.apiKey.updateMany.mock.invocationCallOrder[0],
+        )
         await expect(transactionResults[0]).resolves.toBe('rotated')
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.partner.findUnique.mock.calls).toStrictEqual([
@@ -275,6 +292,15 @@ describe('PrismaPartnerRepository.rotateApiKey', () => {
         transaction.partner.findUnique.mockResolvedValueOnce(partner)
 
         await expect(repository.rotateApiKey(partnerId, givenApiKey())).resolves.toBe(result)
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [
+                {
+                    message: `Partner API key rotation rejected for ${partner ? 'inactive' : 'missing'} partner`,
+                    partnerId,
+                },
+            ],
+        ])
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([])
         await expect(transactionResults[0]).resolves.toBe(result)
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.partner.findUnique.mock.calls).toStrictEqual([
@@ -333,6 +359,9 @@ describe('PrismaPartnerRepository.rotateApiKey', () => {
         await expect(result).rejects.toBeInstanceOf(ConflictError)
         await expect(result).rejects.toHaveProperty('statusCode', 409)
         await expect(result).rejects.toHaveProperty('message', 'Concurrent change; retry the request')
+        expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
+            [{ message: 'Partner API key rotation transaction conflicted', partnerId: givenPartner().id }],
+        ])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transactionResults).toStrictEqual([])
         expect(transaction.partner.findUnique.mock.calls).toStrictEqual([])
@@ -374,6 +403,7 @@ describe('PrismaPartnerRepository.rotateApiKey', () => {
         })
 
         await expect(repository.rotateApiKey(partnerId, apiKey)).rejects.toBe(error)
+        expect(jest.mocked(logger.log).mock.calls).toStrictEqual([[{ message: 'Rotating partner API key', partnerId }]])
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.partner.findUnique.mock.calls).toStrictEqual([
             [{ where: { id: partnerId }, select: { active: true } }],

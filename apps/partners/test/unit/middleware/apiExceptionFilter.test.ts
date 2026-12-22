@@ -3,7 +3,9 @@ import { ApplicationError, ValidationError } from '@slide/core'
 import { logger } from '../../../src/logger'
 import { ApiExceptionFilter } from '../../../src/middleware/apiExceptionFilter'
 
-jest.mock('../../../src/logger', () => ({ logger: { error: jest.fn() } }))
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
 
 function givenResponse() {
     const response = { status: jest.fn(), json: jest.fn() }

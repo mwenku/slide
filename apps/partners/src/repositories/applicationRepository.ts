@@ -12,6 +12,7 @@ import type {
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@slide/core'
 import { encryptWebhookSecret } from '../clients/webhookSecrets'
 import { Database } from '../database'
+import { logger } from '../logger'
 
 const applicationAttributes = { id: true, partnerId: true, name: true, active: true, createdAt: true } as const
 const applicationAccessAttributes = {
@@ -55,6 +56,7 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
                 error instanceof Prisma.PrismaClientKnownRequestError &&
                 (error.code === 'P2034' || error.code === 'P2002')
             ) {
+                logger.warn({ message: 'Application transaction conflicted' })
                 throw new ConflictError()
             }
             throw error
@@ -64,9 +66,11 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
     private async activePartner(transaction: Prisma.TransactionClient, partnerId: string) {
         const partner = await transaction.partner.findUnique({ where: { id: partnerId }, select: { active: true } })
         if (!partner) {
+            logger.warn({ message: 'Application action rejected for missing partner', partnerId })
             throw new NotFoundError()
         }
         if (!partner.active) {
+            logger.warn({ message: 'Application action rejected for inactive partner', partnerId })
             throw new ForbiddenError()
         }
     }
@@ -82,9 +86,19 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
             select: applicationAccessAttributes,
         })
         if (!application) {
+            logger.warn({
+                message: 'Application action rejected for missing or unowned application',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             throw new NotFoundError()
         }
         if (requireActive && !application.active) {
+            logger.warn({
+                message: 'Application action rejected for inactive application',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             throw new ForbiddenError()
         }
         return application
@@ -93,6 +107,11 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
     async create(application: PartnerApplication, apiKey: PartnerApiKey) {
         return this.transaction(async (transaction) => {
             await this.activePartner(transaction, application.partnerId)
+            logger.log({
+                message: 'Creating partner application',
+                partnerId: application.partnerId,
+                applicationId: application.id,
+            })
             return transaction.application.create({
                 data: { ...application, apiKeys: { create: { ...apiKey, partnerId: application.partnerId } } },
                 select: applicationAttributes,
@@ -128,6 +147,11 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
     async update(context: ApplicationContext, input: UpdatePartnerApplication) {
         return this.transaction(async (transaction) => {
             await this.ownedApplication(transaction, context)
+            logger.log({
+                message: 'Updating partner application',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             return transaction.application.update({
                 where: { id: context.applicationId, partnerId: context.partnerId },
                 data: input,
@@ -161,11 +185,21 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
                 input.webhookSecret === undefined &&
                 !currentApplication.webhookSecretEncrypted
             ) {
+                logger.warn({
+                    message: 'Application webhook configuration rejected without a signing secret',
+                    partnerId: context.partnerId,
+                    applicationId: context.applicationId,
+                })
                 throw new ValidationError({
                     webhookSecret: ['Webhook secret is required when a webhook URL is configured'],
                 })
             }
             const { webhookSecret, ...configuration } = input
+            logger.log({
+                message: 'Updating application webhook configuration',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             const application = await transaction.application.update({
                 where: { id: context.applicationId, partnerId: context.partnerId },
                 data: {
@@ -192,9 +226,19 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
                     select: { id: true },
                 })
                 if (!currentApiKey) {
+                    logger.warn({
+                        message: 'Application API key rotation rejected for an unavailable current key',
+                        partnerId: context.partnerId,
+                        applicationId: context.applicationId,
+                    })
                     throw new ForbiddenError()
                 }
             }
+            logger.log({
+                message: 'Rotating application API key',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             await transaction.apiKey.updateMany({
                 where: { partnerId: context.partnerId, applicationId: context.applicationId, active: true },
                 data: { active: false },
@@ -203,15 +247,30 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
                 data: { ...apiKey, partnerId: context.partnerId, applicationId: context.applicationId },
             })
         })
+        logger.log({
+            message: 'Application API key rotated',
+            partnerId: context.partnerId,
+            applicationId: context.applicationId,
+        })
     }
 
     async revokeApiKey(context: ApplicationContext) {
         await this.transaction(async (transaction) => {
             await this.ownedApplication(transaction, context)
+            logger.log({
+                message: 'Revoking application API keys',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
             await transaction.apiKey.updateMany({
                 where: { partnerId: context.partnerId, applicationId: context.applicationId, active: true },
                 data: { active: false },
             })
+        })
+        logger.log({
+            message: 'Application API key revocation completed',
+            partnerId: context.partnerId,
+            applicationId: context.applicationId,
         })
     }
 }

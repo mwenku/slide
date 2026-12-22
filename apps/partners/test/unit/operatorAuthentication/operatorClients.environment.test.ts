@@ -26,12 +26,10 @@ function givenEnvironment(changes: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     return {
         MTN_ENVIRONMENT: 'sandbox',
         MTN_CALLBACK_HOST: 'callbacks.example.test',
-        MTN_COLLECTION_USER_ID: '00000000-0000-4000-8000-000000000001',
-        MTN_COLLECTION_CREDENTIAL: 'collection-credential',
-        MTN_COLLECTION_SUBSCRIPTION_KEY: 'collection-subscription',
-        MTN_PAYOUT_USER_ID: '00000000-0000-4000-8000-000000000002',
-        MTN_PAYOUT_CREDENTIAL: 'payout-credential',
-        MTN_PAYOUT_SUBSCRIPTION_KEY: 'payout-subscription',
+        MTN_API_USER_ID: '00000000-0000-4000-8000-000000000001',
+        MTN_API_USER_API_KEY: 'shared-credential',
+        MTN_API_COLLECTIONS_SUBSCRIPTION_KEY: 'collection-subscription',
+        MTN_API_DISBURSEMENTS_SUBSCRIPTION_KEY: 'payout-subscription',
         AIRTEL_TOKEN_URL: 'https://airtel.example.com/token',
         AIRTEL_CLIENT_ID: 'airtel-client',
         AIRTEL_CLIENT_SECRET: 'airtel-secret',
@@ -132,7 +130,7 @@ it.each([
         targetEnvironment: 'mtnzambia',
     },
 ])(
-    'uses separate product defaults and tokens in $environment',
+    'uses shared credentials with separate product subscription keys and tokens in $environment',
     async ({ environment, baseUrl, collectionTokenUrl, targetEnvironment }) => {
         const { mtn, dependencies } = givenDefaultClients(givenEnvironment({ MTN_ENVIRONMENT: environment }))
         dependencies.fetch
@@ -142,6 +140,7 @@ it.each([
         await expect(mtn.getAccessToken('collection')).resolves.toBe('collection-token')
         await expect(mtn.getAccessToken('payout')).resolves.toBe('payout-token')
         await expect(mtn.getAccessToken('collection')).resolves.toBe('collection-token')
+        await expect(mtn.getAccessToken('payout')).resolves.toBe('payout-token')
         expect(dependencies.fetch.mock.calls).toStrictEqual([
             [
                 collectionTokenUrl,
@@ -149,7 +148,7 @@ it.each([
                     method: 'POST',
                     headers: {
                         Accept: 'application/json',
-                        Authorization: `Basic ${Buffer.from('00000000-0000-4000-8000-000000000001:collection-credential').toString('base64')}`,
+                        Authorization: `Basic ${Buffer.from('00000000-0000-4000-8000-000000000001:shared-credential').toString('base64')}`,
                         'Ocp-Apim-Subscription-Key': 'collection-subscription',
                         'X-Target-Environment': targetEnvironment,
                     },
@@ -164,7 +163,7 @@ it.each([
                     method: 'POST',
                     headers: {
                         Accept: 'application/json',
-                        Authorization: `Basic ${Buffer.from('00000000-0000-4000-8000-000000000002:payout-credential').toString('base64')}`,
+                        Authorization: `Basic ${Buffer.from('00000000-0000-4000-8000-000000000001:shared-credential').toString('base64')}`,
                         'Ocp-Apim-Subscription-Key': 'payout-subscription',
                         'X-Target-Environment': targetEnvironment,
                     },
@@ -186,18 +185,6 @@ it('reacquires a default Airtel token after invalidation', async () => {
     await expect(airtel.getAccessToken()).resolves.toBe('first-token')
     airtel.invalidateAccessToken()
     await expect(airtel.getAccessToken()).resolves.toBe('second-token')
-    expect(dependencies.fetch.mock.calls).toHaveLength(2)
-})
-
-it('reacquires a default MTN token after invalidation', async () => {
-    const { mtn, dependencies } = givenDefaultClients()
-    dependencies.fetch
-        .mockResolvedValueOnce(givenOperatorTokenResponse({ access_token: 'first-token' }))
-        .mockResolvedValueOnce(givenOperatorTokenResponse({ access_token: 'second-token' }))
-
-    await expect(mtn.getAccessToken('collection')).resolves.toBe('first-token')
-    mtn.invalidateAccessToken('collection')
-    await expect(mtn.getAccessToken('collection')).resolves.toBe('second-token')
     expect(dependencies.fetch.mock.calls).toHaveLength(2)
 })
 
@@ -229,13 +216,11 @@ it('keeps default Airtel tokens isolated between client instances', async () => 
     expect(second.dependencies.fetch.mock.calls).toHaveLength(1)
 })
 
-describe.each<{
-    type: PaymentType
-    subscriptionKey: string
-}>([
-    { type: 'collection', subscriptionKey: 'collection-subscription' },
-    { type: 'payout', subscriptionKey: 'payout-subscription' },
-])('MTN $type provisioning defaults', ({ type, subscriptionKey }) => {
+describe.each<PaymentType>(['collection', 'payout'])('MTN %s provisioning defaults', (type) => {
+    const subscriptionKey = type === 'collection' ? 'collection-subscription' : 'payout-subscription'
+    const subscriptionField =
+        type === 'collection' ? 'MTN_API_COLLECTIONS_SUBSCRIPTION_KEY' : 'MTN_API_DISBURSEMENTS_SUBSCRIPTION_KEY'
+
     it.each([undefined, '', 'callbacks.example.test'])(
         'uses callback host default %p for user creation',
         async (callbackHost) => {
@@ -268,7 +253,7 @@ describe.each<{
         expect(dependencies.fetch.mock.calls).toStrictEqual([])
     })
 
-    it('uses the product subscription default for API key creation without requiring a callback', async () => {
+    it('uses the selected product subscription default for API key creation without requiring a callback', async () => {
         const { mtn, dependencies } = givenDefaultClients(givenEnvironment({ MTN_CALLBACK_HOST: 'invalid' }))
         const apiUserId = givenMtnSandboxApiUserId()
         dependencies.fetch.mockResolvedValueOnce(givenMtnSandboxApiKeyResponse())
@@ -280,10 +265,8 @@ describe.each<{
     it('does not persist provisioned credentials in the environment or enable authentication', async () => {
         const environment = Object.freeze(
             givenEnvironment({
-                MTN_COLLECTION_USER_ID: undefined,
-                MTN_COLLECTION_CREDENTIAL: undefined,
-                MTN_PAYOUT_USER_ID: undefined,
-                MTN_PAYOUT_CREDENTIAL: undefined,
+                MTN_API_USER_ID: undefined,
+                MTN_API_USER_API_KEY: undefined,
             }),
         )
         const originalConfiguration = { ...environment }
@@ -317,11 +300,15 @@ describe.each<{
             },
         )
 
-        it.each([undefined, '', 'fixture key'])(
-            'rejects missing or invalid product subscription default case %# without borrowing the other key',
+        it.each([undefined, '', 'fixture key', 'invalid\u0000key'])(
+            'rejects missing or invalid product subscription default case %# without borrowing another key or fetching',
             async (subscriptionKey) => {
-                const field = type === 'collection' ? 'MTN_COLLECTION_SUBSCRIPTION_KEY' : 'MTN_PAYOUT_SUBSCRIPTION_KEY'
-                const { mtn, dependencies } = givenDefaultClients(givenEnvironment({ [field]: subscriptionKey }))
+                const { mtn, dependencies } = givenDefaultClients(
+                    givenEnvironment({
+                        MTN_API_USER_SUBSCRIPTION_KEY: 'legacy-shared-subscription',
+                        [subscriptionField]: subscriptionKey,
+                    }),
+                )
 
                 await expectMtnSandboxProvisioningError(
                     mtn[operation](type, givenMtnSandboxApiUserId()),

@@ -1,10 +1,21 @@
 import type { AirtelClientParams } from '../../../src/clients/airtelClient'
 import { AirtelClient } from '../../../src/clients/airtelClient'
+import { logger } from '../../../src/logger'
 import {
     expectOperatorTokenError,
     givenOperatorTokenDependencies,
     givenOperatorTokenResponse,
 } from './givenOperatorToken'
+
+jest.mock('../../../src/logger', () => ({
+    logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+const mockedLogger = jest.mocked(logger)
+
+beforeEach(() => {
+    jest.resetAllMocks()
+})
 
 function givenAirtelClient(overrides: Partial<AirtelClientParams> = {}) {
     const params = {
@@ -99,6 +110,10 @@ describe('AirtelClient configured OAuth JSON profile', () => {
         expect(dependencies.fetch.mock.calls).toStrictEqual([])
         await expectOperatorTokenError(client.getAccessToken(), 'airtel authentication is not configured')
         expect(dependencies.fetch.mock.calls).toStrictEqual([])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([
+            [{ message: 'Airtel authentication configuration rejected', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.log.mock.calls).toStrictEqual([])
     })
 
     describe.each(['tokenUrl', 'clientId', 'clientSecret'] as const)('%s configuration', (field) => {
@@ -194,27 +209,24 @@ describe('AirtelClient configured OAuth JSON profile', () => {
 
     it('returns a safe 503 without logging credentials or retaining a failed request', async () => {
         const { client, dependencies } = givenAirtelClient()
-        const originalConsole = {
-            log: console.log,
-            info: console.info,
-            warn: console.warn,
-            error: console.error,
-            debug: console.debug,
-            trace: console.trace,
-        }
-        const log = jest.fn()
-        Object.assign(console, { log, info: log, warn: log, error: log, debug: log, trace: log })
         dependencies.fetch
             .mockRejectedValueOnce(new Error('fixture-client-id fixture-client-secret fixture-private-token'))
             .mockResolvedValueOnce(givenOperatorTokenResponse())
 
-        try {
-            await expectOperatorTokenError(client.getAccessToken())
-            await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
-            expect(dependencies.fetch).toHaveBeenCalledTimes(2)
-            expect(log).not.toHaveBeenCalled()
-        } finally {
-            Object.assign(console, originalConsole)
-        }
+        await expectOperatorTokenError(client.getAccessToken())
+        await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
+
+        expect(dependencies.fetch).toHaveBeenCalledTimes(2)
+        expect(mockedLogger.log.mock.calls).toStrictEqual([
+            [{ message: 'Requesting operator token', operator: 'airtel' }],
+            [{ message: 'Requesting operator token', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.error.mock.calls).toStrictEqual([
+            [{ message: 'Operator token request failed', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.debug.mock.calls).toStrictEqual([
+            [{ message: 'Operator token cached', operator: 'airtel' }],
+        ])
+        expect(mockedLogger.warn.mock.calls).toStrictEqual([])
     })
 })

@@ -8,3 +8,6 @@ dist/
 .DS_Store
 tmp/
 apps/partners/docs/generated/
+apps/docs/.docusaurus/
+apps/docs/.generated/
+apps/docs/build/

@@ -45,7 +45,24 @@ In `apps/partners/.env`, set `DATABASE_URL` using the tunnel connection details,
 
 ## API documentation
 
-Open Swagger UI at <http://localhost:3000/v1/docs>, or `https://<api-host>/v1/docs` on a hosted instance. It runs inside the existing API service and serves its JavaScript and CSS locally. It uses the public OpenAPI document, so administration endpoints remain available only in the generated local ReDoc HTML. Restart the API after deploying this change.
+Open the Docusaurus documentation at <http://localhost:3000/v1/docs>, or `https://<api-host>/v1/docs` on a hosted instance. The existing API serves its static files from `apps/docs/build`; no additional production server is needed. The site includes the getting-started guide and a generated public API reference. Administration endpoints remain available only in the generated local ReDoc HTML.
+
+Preview Docusaurus without a production build:
+
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:dev
+```
+
+The development site uses <http://localhost:3001/v1/docs/>. Its guide comes from `docs/readme/getting-started.md`, and its reference comes from the public OpenAPI generator. Content preparation never copies the private ReDoc HTML.
+
+For deployment, configure the build command as `npm run docs:build` (the root `npm run build` delegates to it), then keep the API's existing start command. The production build creates `apps/docs/build`, which must remain in the deployed application. Restart the API after deploying. Until this output exists, `/v1/docs` returns HTTP 503 while `/v1/openapi.json` remains available. No production build was run during implementation.
+
+Export these public values when preparing, previewing, or building the site; they are included in the generated pages:
+
+- `DOCS_SITE_URL`: public API origin, default `http://localhost:3000`.
+- `DOCS_API_URL`: API base URL, defaulting to the site origin followed by `/v1`.
+- `DOCS_ONBOARDING_CONTACT`: public onboarding contact, default “your Slide team”.
+- `DOCS_AMOUNT_UNIT`: confirmed payment denomination, default “units agreed during onboarding”.
 
 The running API serves its OpenAPI 3.1 document at <http://localhost:3000/v1/openapi.json> without authentication. On a hosted instance, use `https://<api-host>/v1/openapi.json`. This public document excludes administration endpoints and the administrative bearer scheme. The document uses `/v1` as its server URL, so API requests target the same host and port serving the document. Restart the service after deploying this change.
 

@@ -1,38 +1,23 @@
-import { ExpressAdapter } from '@nestjs/platform-express'
-import { readFileSync } from 'node:fs'
-import { getAbsoluteFSPath } from 'swagger-ui-dist'
+import type { HttpServer } from '@nestjs/common'
+import { static as serveStatic } from 'express'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 export function givenOpenApiServer() {
     const get = jest.fn()
+    const use = jest.fn()
     const reply = jest.fn()
     const setHeader = jest.fn()
-    const httpServer = new ExpressAdapter()
-    httpServer.get = get
-    httpServer.reply = reply
-    httpServer.setHeader = setHeader
-    return { httpServer, get, reply, setHeader, response: {} }
+    const httpServer = { get, use, reply, setHeader } as unknown as HttpServer
+    return { httpServer, get, use, reply, setHeader, request: {}, response: {}, next: jest.fn() }
 }
 
-export function givenSwaggerAssets(missingAsset?: string) {
-    const directory = '/swagger-ui-dist'
-    const stylesheet = 'body { font-family: "Café"; }\n'
-    const bundle = 'window.SwaggerUIBundle = "Café";\n'
-    const readFile = jest.mocked(readFileSync)
-    const getDirectory = jest.mocked(getAbsoluteFSPath)
-    getDirectory.mockReturnValueOnce(directory)
-
-    for (const [name, content] of [
-        ['swagger-ui.css', stylesheet],
-        ['swagger-ui-bundle.js', bundle],
-    ]) {
-        if (name === missingAsset) {
-            readFile.mockImplementationOnce(() => {
-                throw new Error(`Missing Swagger asset: ${name}`)
-            })
-            break
-        }
-        readFile.mockReturnValueOnce(content)
-    }
-
-    return { directory, stylesheet, bundle, readFile, getDirectory }
+export function givenDocumentationSite() {
+    const directory = resolve(__dirname, '../../../../docs/build')
+    const indexFile = resolve(directory, 'index.html')
+    const middleware = jest.fn()
+    const createMiddleware = jest.mocked(serveStatic)
+    const fileExists = jest.mocked(existsSync)
+    createMiddleware.mockReturnValueOnce(middleware)
+    return { directory, indexFile, middleware, createMiddleware, fileExists }
 }

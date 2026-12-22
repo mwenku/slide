@@ -1,28 +1,22 @@
 import type { HttpServer } from '@nestjs/common'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { getAbsoluteFSPath } from 'swagger-ui-dist'
+import type { RequestHandler } from 'express'
+import { static as serveStatic } from 'express'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createOpenApiDocument } from './openapi'
-import { swaggerPage } from './swaggerPage'
 
 export function setupOpenApi(httpServer: HttpServer) {
     const document = createOpenApiDocument('/v1')
-    const directory = getAbsoluteFSPath()
-    const assets = [
-        { name: 'swagger-ui.css', contentType: 'text/css; charset=utf-8' },
-        { name: 'swagger-ui-bundle.js', contentType: 'application/javascript; charset=utf-8' },
-    ].map((asset) => ({ ...asset, content: readFileSync(join(directory, asset.name), 'utf8') }))
+    const directory = resolve(__dirname, '../../../docs/build')
+    const documentation = serveStatic(directory, { index: 'index.html', fallthrough: true, dotfiles: 'deny' })
+    const serveDocumentation: RequestHandler = (request, response, next) => {
+        if (!existsSync(resolve(directory, 'index.html'))) {
+            httpServer.reply(response, { message: 'API documentation is temporarily unavailable' }, 503)
+            return
+        }
+        return documentation(request, response, next)
+    }
 
     httpServer.get('/v1/openapi.json', (_request, response) => httpServer.reply(response, document, 200))
-    httpServer.get('/v1/docs', (_request, response) => {
-        httpServer.setHeader(response, 'Content-Type', 'text/html; charset=utf-8')
-        return httpServer.reply(response, swaggerPage, 200)
-    })
-    for (const asset of assets) {
-        httpServer.get(`/v1/docs/${asset.name}`, (_request, response) => {
-            httpServer.setHeader(response, 'Content-Type', asset.contentType)
-            httpServer.setHeader(response, 'Cache-Control', 'public, max-age=3600')
-            return httpServer.reply(response, asset.content, 200)
-        })
-    }
+    httpServer.use('/v1/docs', serveDocumentation)
 }

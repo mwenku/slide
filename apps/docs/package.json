@@ -1,0 +1,19 @@
+{
+    "name": "@slide/docs",
+    "version": "0.1.0",
+    "private": true,
+    "scripts": {
+        "prepare:content": "node -r ts-node/register scripts/generateContent.ts",
+        "predev": "npm run prepare:content",
+        "dev": "docusaurus start --host 127.0.0.1 --port 3001 --no-open",
+        "prebuild": "npm run prepare:content",
+        "build": "docusaurus build"
+    },
+    "dependencies": {
+        "@docusaurus/core": "3.10.2",
+        "@docusaurus/preset-classic": "3.10.2",
+        "@mdx-js/react": "3.1.1",
+        "react": "19.3.1",
+        "react-dom": "19.3.1"
+    }
+}

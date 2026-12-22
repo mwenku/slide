@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import type { OutboxJob } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import {
     PaymentWebhookSchema,
     ProviderNotificationSchema,
@@ -37,7 +38,19 @@ export class PaymentWorker implements OnModuleInit, OnModuleDestroy {
                 return
             }
             this.current = this.processNext()
-                .catch(() => logger.error('Payment worker operation failed'))
+                .catch((error) => {
+                    const errorCode =
+                        error instanceof Prisma.PrismaClientKnownRequestError
+                            ? error.code
+                            : error instanceof Prisma.PrismaClientInitializationError
+                              ? error.errorCode
+                              : undefined
+                    logger.error(
+                        errorCode?.length === 5 && /^P\d{4}$/.test(errorCode)
+                            ? { message: 'Payment worker operation failed', errorCode }
+                            : 'Payment worker operation failed',
+                    )
+                })
                 .finally(() => {
                     this.current = undefined
                 })

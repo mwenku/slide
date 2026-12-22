@@ -13,5 +13,5 @@
         "types": ["node", "jest"]
     },
     "include": ["apps/**/*.ts", "packages/**/*.ts"],
-    "exclude": ["node_modules", "**/cdk.out"]
+    "exclude": ["node_modules", "**/cdk.out", "apps/docs/.docusaurus", "apps/docs/build"]
 }

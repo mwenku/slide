@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { getAbsoluteFSPath } from 'swagger-ui-dist'
+import { static as serveStatic } from 'express'
+import { existsSync } from 'node:fs'
 import { createOpenApiDocument } from '../../../src/documentation/openapi'
 import { setupOpenApi } from '../../../src/documentation/setupOpenApi'
-import { swaggerPage } from '../../../src/documentation/swaggerPage'
 import { HealthController } from '../../../src/handlers/health/getHealth'
 import { endpointSchemas } from '../../../src/middleware/endpointSchemas'
 import {
@@ -12,32 +10,29 @@ import {
     givenOpenApiRoutes,
     givenOpenApiTagNames,
 } from './givenOpenApi'
-import { givenOpenApiServer, givenSwaggerAssets } from './givenOpenApiServer'
+import { givenDocumentationSite, givenOpenApiServer } from './givenOpenApiServer'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
 jest.mock('@prisma/client', () => ({ Prisma: {} }))
-jest.mock('node:fs', () => ({ readFileSync: jest.fn() }))
-jest.mock('swagger-ui-dist', () => ({ getAbsoluteFSPath: jest.fn() }))
+jest.mock('node:fs', () => ({ existsSync: jest.fn() }))
+jest.mock('express', () => ({ static: jest.fn() }))
 
 beforeEach(() => jest.resetAllMocks())
 
 describe('setupOpenApi', () => {
     it('serves only public operations and metadata as JSON at the public versioned URL', () => {
-        const { httpServer, get, reply, setHeader, response } = givenOpenApiServer()
-        givenSwaggerAssets()
+        const { httpServer, get, use, reply, setHeader, request, response, next } = givenOpenApiServer()
+        const { middleware, fileExists } = givenDocumentationSite()
 
         setupOpenApi(httpServer)
-        get.mock.calls[0][1](undefined, response)
+        get.mock.calls[0][1](request, response)
         const document: ReturnType<typeof createOpenApiDocument> = reply.mock.calls[0][1]
 
-        expect(get.mock.calls).toStrictEqual([
-            ['/v1/openapi.json', expect.any(Function)],
-            ['/v1/docs', expect.any(Function)],
-            ['/v1/docs/swagger-ui.css', expect.any(Function)],
-            ['/v1/docs/swagger-ui-bundle.js', expect.any(Function)],
-        ])
+        expect(get.mock.calls).toStrictEqual([['/v1/openapi.json', expect.any(Function)]])
+        expect(use.mock.calls).toStrictEqual([['/v1/docs', expect.any(Function)]])
         expect(reply.mock.calls).toStrictEqual([[response, createOpenApiDocument('/v1'), 200]])
         expect(setHeader.mock.calls).toStrictEqual([])
+        expect(document.servers).toStrictEqual([{ url: '/v1' }])
         expect(Object.keys(document.paths).sort()).toStrictEqual(givenOpenApiPaths(false))
         expect(givenOpenApiOperationRoutes(document)).toStrictEqual(givenOpenApiRoutes(false))
         expect(document.tags.map(({ name }) => name)).toStrictEqual(givenOpenApiTagNames(false))
@@ -45,82 +40,85 @@ describe('setupOpenApi', () => {
         expect(
             JSON.stringify({ info: document.info, tags: document.tags }).match(/admin|bearer|authorization/gi),
         ).toBeNull()
+        expect(fileExists.mock.calls).toStrictEqual([])
+        expect(middleware.mock.calls).toStrictEqual([])
+        expect(next.mock.calls).toStrictEqual([])
     })
 
-    it('serves Swagger HTML with only same-origin public specification and asset URLs', () => {
-        const { httpServer, get, reply, setHeader, response } = givenOpenApiServer()
-        givenSwaggerAssets()
+    it('mounts the Docusaurus directory with exact static options and forwards available requests unchanged', () => {
+        const { httpServer, use, reply, setHeader, request, response, next } = givenOpenApiServer()
+        const { directory, indexFile, middleware, createMiddleware, fileExists } = givenDocumentationSite()
+        fileExists.mockReturnValueOnce(true)
+        middleware.mockReturnValueOnce(response)
 
         setupOpenApi(httpServer)
-        get.mock.calls[1][1](undefined, response)
-        const html: string = reply.mock.calls[0][1]
+        expect(fileExists.mock.calls).toStrictEqual([])
+        expect(use.mock.calls[0][1](request, response, next)).toBe(response)
 
-        expect(setHeader.mock.calls).toStrictEqual([[response, 'Content-Type', 'text/html; charset=utf-8']])
-        expect(reply.mock.calls).toStrictEqual([[response, swaggerPage, 200]])
-        expect(Array.from(html.matchAll(/(?:href|src)="([^"]*)"/g), (match) => match[1])).toStrictEqual([
-            '/v1/docs/swagger-ui.css',
-            '/v1/docs/swagger-ui-bundle.js',
+        expect(createMiddleware.mock.calls).toStrictEqual([
+            [directory, { index: 'index.html', fallthrough: true, dotfiles: 'deny' }],
         ])
-        expect(Array.from(html.matchAll(/\burl:\s*'([^']*)'/g), (match) => match[1])).toStrictEqual([
-            '/v1/openapi.json',
-        ])
-        expect(html.match(/\/admin|https?:\/\//gi)).toBeNull()
-    })
-
-    it('loads UTF8 Swagger assets before registration and serves their exact contents, types and cache headers', () => {
-        const { httpServer, get, reply, setHeader, response } = givenOpenApiServer()
-        const { directory, stylesheet, bundle, readFile, getDirectory } = givenSwaggerAssets()
-
-        setupOpenApi(httpServer)
-        get.mock.calls[2][1](undefined, response)
-        get.mock.calls[3][1](undefined, response)
-
-        expect(getDirectory.mock.calls).toStrictEqual([[]])
-        expect(readFile.mock.calls).toStrictEqual([
-            [join(directory, 'swagger-ui.css'), 'utf8'],
-            [join(directory, 'swagger-ui-bundle.js'), 'utf8'],
-        ])
-        expect(readFile.mock.invocationCallOrder[1]).toBeLessThan(get.mock.invocationCallOrder[0])
-        expect(setHeader.mock.calls).toStrictEqual([
-            [response, 'Content-Type', 'text/css; charset=utf-8'],
-            [response, 'Cache-Control', 'public, max-age=3600'],
-            [response, 'Content-Type', 'application/javascript; charset=utf-8'],
-            [response, 'Cache-Control', 'public, max-age=3600'],
-        ])
-        expect(reply.mock.calls).toStrictEqual([
-            [response, stylesheet, 200],
-            [response, bundle, 200],
-        ])
-    })
-
-    it.each([
-        { missingAsset: 'swagger-ui.css', attemptedAssets: ['swagger-ui.css'] },
-        { missingAsset: 'swagger-ui-bundle.js', attemptedAssets: ['swagger-ui.css', 'swagger-ui-bundle.js'] },
-    ])('does not register routes when $missingAsset is missing', ({ missingAsset, attemptedAssets }) => {
-        const { httpServer, get, reply, setHeader } = givenOpenApiServer()
-        const { directory, readFile, getDirectory } = givenSwaggerAssets(missingAsset)
-
-        expect(() => setupOpenApi(httpServer)).toThrow(new Error(`Missing Swagger asset: ${missingAsset}`))
-        expect(getDirectory.mock.calls).toStrictEqual([[]])
-        expect(readFile.mock.calls).toStrictEqual(attemptedAssets.map((name) => [join(directory, name), 'utf8']))
-        expect(get.mock.calls).toStrictEqual([])
+        expect(fileExists.mock.calls).toStrictEqual([[indexFile]])
+        expect(middleware.mock.calls).toStrictEqual([[request, response, next]])
+        expect(middleware.mock.calls[0][0]).toBe(request)
+        expect(middleware.mock.calls[0][1]).toBe(response)
+        expect(middleware.mock.calls[0][2]).toBe(next)
         expect(reply.mock.calls).toStrictEqual([])
         expect(setHeader.mock.calls).toStrictEqual([])
+        expect(next.mock.calls).toStrictEqual([])
     })
 
-    it('does not register a URL when an endpoint contract is missing', () => {
-        const { httpServer, get, reply, setHeader } = givenOpenApiServer()
+    it('returns exactly 503 without calling static middleware or next when the bundle is missing', () => {
+        const { httpServer, use, reply, setHeader, request, response, next } = givenOpenApiServer()
+        const { indexFile, middleware, fileExists } = givenDocumentationSite()
+        fileExists.mockReturnValueOnce(false)
+
+        setupOpenApi(httpServer)
+
+        expect(use.mock.calls[0][1](request, response, next)).toBeUndefined()
+        expect(fileExists.mock.calls).toStrictEqual([[indexFile]])
+        expect(reply.mock.calls).toStrictEqual([
+            [response, { message: 'API documentation is temporarily unavailable' }, 503],
+        ])
+        expect(middleware.mock.calls).toStrictEqual([])
+        expect(setHeader.mock.calls).toStrictEqual([])
+        expect(next.mock.calls).toStrictEqual([])
+    })
+
+    it('rechecks bundle availability for every request without recreating the static middleware', () => {
+        const { httpServer, use, reply, request, response, next } = givenOpenApiServer()
+        const { indexFile, middleware, createMiddleware, fileExists } = givenDocumentationSite()
+        setupOpenApi(httpServer)
+
+        for (const available of [false, true, false]) {
+            fileExists.mockReturnValueOnce(available)
+            use.mock.calls[0][1](request, response, next)
+        }
+
+        expect(createMiddleware).toHaveBeenCalledTimes(1)
+        expect(fileExists.mock.calls).toStrictEqual([[indexFile], [indexFile], [indexFile]])
+        expect(middleware.mock.calls).toStrictEqual([[request, response, next]])
+        expect(reply.mock.calls).toStrictEqual([
+            [response, { message: 'API documentation is temporarily unavailable' }, 503],
+            [response, { message: 'API documentation is temporarily unavailable' }, 503],
+        ])
+        expect(next.mock.calls).toStrictEqual([])
+    })
+
+    it('fails before middleware construction or route registration when an endpoint contract is missing', () => {
+        const { httpServer, get, use, reply, setHeader } = givenOpenApiServer()
         const handler = HealthController.prototype.getHealth
         const schema = endpointSchemas.get(handler)!
         endpointSchemas.delete(handler)
 
         try {
             expect(() => setupOpenApi(httpServer)).toThrow(new Error('Endpoint schema is not configured: getHealth'))
-            expect(get).not.toHaveBeenCalled()
-            expect(reply).not.toHaveBeenCalled()
-            expect(setHeader).not.toHaveBeenCalled()
-            expect(readFileSync).not.toHaveBeenCalled()
-            expect(getAbsoluteFSPath).not.toHaveBeenCalled()
+            expect(get.mock.calls).toStrictEqual([])
+            expect(use.mock.calls).toStrictEqual([])
+            expect(reply.mock.calls).toStrictEqual([])
+            expect(setHeader.mock.calls).toStrictEqual([])
+            expect(serveStatic).not.toHaveBeenCalled()
+            expect(existsSync).not.toHaveBeenCalled()
         } finally {
             endpointSchemas.set(handler, schema)
         }

@@ -8,3 +8,7 @@ apps/partners/docs/generated/
 .env
 .env.*
 package-lock.json
+apps/docs/.docusaurus/
+apps/docs/.generated/
+apps/docs/build/
+apps/docs/test/unit/fixtures/

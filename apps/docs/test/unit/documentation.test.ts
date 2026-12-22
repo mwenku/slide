@@ -1,10 +1,5 @@
-import {
-    assertPublicDocument,
-    createApiReference,
-    getDocumentationSettings,
-    prepareGuide,
-} from '../../scripts/documentation'
-import { givenApiReference, givenGuide, givenPrivateDocument, givenPublicDocument } from './givenDocumentation'
+import { assertPublicDocument, getDocumentationSettings, prepareGuide } from '../../scripts/documentation'
+import { givenGuide, givenPrivateDocument, givenPublicDocument } from './givenDocumentation'
 
 describe('documentation settings', () => {
     it('uses the requested draft defaults', () => {
@@ -67,27 +62,39 @@ describe('documentation settings', () => {
 })
 
 describe('prepareGuide', () => {
-    it('preserves draft content and replaces every known placeholder only in generated output', () => {
+    it('preserves guide content and replaces every known placeholder', () => {
         expect(prepareGuide(givenGuide(), getDocumentationSettings())).toBe(
-            '---\nid: getting-started\nslug: /\ntitle: Getting started\n---\n\n# Getting started\n\nContact your Slide team.\n\n```dotenv\nSLIDE_BASE_URL="http://localhost:3000/v1"\n```\n\nAmounts use units agreed during onboarding. Contact your Slide team.\n\n[Browse the API reference](./api-reference.md).\n',
+            '---\nid: getting-started\nslug: /\ntitle: "Getting started"\n---\n\n# Getting started\n\nContact your Slide team.\n\n```dotenv\nSLIDE_BASE_URL="http://localhost:3000/v1"\n```\n\nAmounts use units agreed during onboarding. Contact your Slide team.\n',
         )
     })
 
-    it('escapes configured text and preserves literal braces in plain Markdown', () => {
+    it('escapes configured text and preserves unknown placeholders and literal braces', () => {
         const settings = getDocumentationSettings({
             DOCS_ONBOARDING_CONTACT: '<team> & [support]',
             DOCS_AMOUNT_UNIT: 'agreed *units*',
         })
 
-        expect(prepareGuide('# Guide\n\n[ONBOARDING_CONTACT]: [AMOUNT_UNIT]. `{paymentId}`\n', settings)).toBe(
-            '---\nid: getting-started\nslug: /\ntitle: Getting started\n---\n\n# Guide\n\n&lt;team&gt; &amp; \\[support\\]: agreed \\*units\\*. `{paymentId}`\n\n[Browse the API reference](./api-reference.md).\n',
+        expect(
+            prepareGuide('# Guide\n\n[ONBOARDING_CONTACT]: [AMOUNT_UNIT]. [UNKNOWN] `{paymentId}`\n', settings),
+        ).toBe(
+            '---\nid: getting-started\nslug: /\ntitle: "Getting started"\n---\n\n# Guide\n\n&lt;team&gt; &amp; \\[support\\]: agreed \\*units\\*. [UNKNOWN] `{paymentId}`\n',
+        )
+    })
+
+    it('uses page-specific metadata', () => {
+        expect(
+            prepareGuide('# Payments\n\nUse [API_BASE_URL].\n', getDocumentationSettings(), {
+                id: 'payments',
+                slug: '/payments',
+                title: 'Payments',
+            }),
+        ).toBe(
+            '---\nid: payments\nslug: /payments\ntitle: "Payments"\n---\n\n# Payments\n\nUse http://localhost:3000/v1.\n',
         )
     })
 
     it.each(['', ' \n'])('rejects an empty guide %j', (guide) => {
-        expect(() => prepareGuide(guide, getDocumentationSettings())).toThrow(
-            new Error('Getting started guide is empty'),
-        )
+        expect(() => prepareGuide(guide, getDocumentationSettings())).toThrow(new Error('Documentation guide is empty'))
     })
 
     it('rejects an unsafe API URL passed directly to guide preparation', () => {
@@ -97,12 +104,12 @@ describe('prepareGuide', () => {
     })
 })
 
-describe('public API reference', () => {
-    it('renders complete parameter, authentication, request, response, header, and shared error contracts', () => {
+describe('assertPublicDocument', () => {
+    it('accepts complete public contracts without changing the document', () => {
         const document = givenPublicDocument()
         const originalDocument = structuredClone(document)
 
-        expect(createApiReference(document)).toBe(givenApiReference())
+        expect(() => assertPublicDocument(document)).not.toThrow()
         expect(document).toStrictEqual(originalDocument)
     })
 
@@ -111,41 +118,18 @@ describe('public API reference', () => {
         document.servers = [{ url: 'https://admin.example.com/v1' }]
         document.info.description = 'Contact admin@example.com.'
 
-        expect(createApiReference(document)).toBe(
-            givenApiReference()
-                .replace('https://api.example.com/v1', 'https://admin.example.com/v1')
-                .replace('Public application contracts.', 'Contact admin@example.com.'),
-        )
+        expect(() => assertPublicDocument(document)).not.toThrow()
     })
 
-    it('inherits global authentication and identifies explicitly unauthenticated operations', () => {
+    it('accepts global authentication and explicitly unauthenticated operations', () => {
         const document = givenPublicDocument()
         const operation = document.paths['/apps/{appId}'].patch
         document.security = [{ partnerApiKey: [] }]
         delete operation.security
-        expect(createApiReference(document)).toBe(givenApiReference())
+        expect(() => assertPublicDocument(document)).not.toThrow()
 
         operation.security = []
-        expect(createApiReference(document)).toBe(
-            givenApiReference().replace(
-                'Authentication: [partnerApiKey](#authentication).',
-                'Authentication: none declared in the OpenAPI contract.',
-            ),
-        )
-    })
-
-    it('keeps schema fence text and markup inside a JSON code block', () => {
-        const document = givenPublicDocument()
-        document.paths['/apps/{appId}'].patch.requestBody!.content['application/json'].schema = {
-            description: '``` <script>{value}</script>',
-        }
-
-        expect(createApiReference(document)).toBe(
-            givenApiReference().replace(
-                '```json\n{}\n```',
-                '````json\n{\n  "description": "``` <script>{value}</script>"\n}\n````',
-            ),
-        )
+        expect(() => assertPublicDocument(document)).not.toThrow()
     })
 
     it.each([
@@ -159,7 +143,7 @@ describe('public API reference', () => {
         'operation security',
         'schema identifier',
     ])('rejects administration in %s', (location) => {
-        expect(() => createApiReference(givenPrivateDocument(location))).toThrow(
+        expect(() => assertPublicDocument(givenPrivateDocument(location))).toThrow(
             new Error('Public OpenAPI document must not contain administration paths, tags, or authentication'),
         )
     })
@@ -172,7 +156,7 @@ describe('public API reference', () => {
     )
 
     it('rejects an empty operation list', () => {
-        expect(() => createApiReference({ ...givenPublicDocument(), paths: {} })).toThrow(
+        expect(() => assertPublicDocument({ ...givenPublicDocument(), paths: {} })).toThrow(
             new Error('Invalid public OpenAPI document'),
         )
     })
@@ -181,34 +165,34 @@ describe('public API reference', () => {
         const document = givenPublicDocument()
         document.components.schemas = {}
 
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid public OpenAPI document'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid public OpenAPI document'))
     })
 
     it('rejects undeclared authentication and bearer credentials under a public scheme name', () => {
         const document = givenPublicDocument()
         document.paths['/apps/{appId}'].patch.security = [{ systemBearer: [] }]
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid public OpenAPI document'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid public OpenAPI document'))
 
         document.paths['/apps/{appId}'].patch.security = [{ partnerApiKey: [] }]
         document.components.securitySchemes.partnerApiKey.type = 'http'
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid public OpenAPI document'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid public OpenAPI document'))
     })
 
     it('rejects missing response contracts and malformed request content', () => {
         const document = givenPublicDocument()
         const operation = document.paths['/apps/{appId}'].patch
         operation.responses = {}
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid public OpenAPI document'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid public OpenAPI document'))
 
         operation.responses = givenPublicDocument().paths['/apps/{appId}'].patch.responses
         operation.requestBody!.content = {}
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid public OpenAPI document'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid public OpenAPI document'))
     })
 
     it('rejects credentials in a public server URL', () => {
         const document = givenPublicDocument()
         document.servers = [{ url: 'https://secret@api.example.com/v1' }]
 
-        expect(() => createApiReference(document)).toThrow(new Error('Invalid documentation URL: OpenAPI server'))
+        expect(() => assertPublicDocument(document)).toThrow(new Error('Invalid documentation URL: OpenAPI server'))
     })
 })

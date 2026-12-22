@@ -8,7 +8,7 @@
         "packages/*"
     ],
     "engines": {
-        "node": ">=22"
+        "node": ">=22.19"
     },
     "scripts": {
         "partners": "npm run dev --workspace @slide/api-partners",

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { assertPublicDocument, createApiReference, getDocumentationSettings, prepareGuide } from './documentation'
+import { assertPublicDocument, getDocumentationSettings, prepareGuide } from './documentation'
+import { guidePages } from './guidePages'
 
 async function generateContent() {
     const repositoryDirectory = resolve(__dirname, '../../..')
@@ -15,20 +16,37 @@ async function generateContent() {
     if (generation.error) throw generation.error
     if (generation.status !== 0) throw new Error('Public OpenAPI generation failed')
 
-    const [specification, guide] = await Promise.all([
-        readFile(resolve(repositoryDirectory, 'apps/partners/docs/generated/openapi.json'), 'utf8'),
-        readFile(resolve(repositoryDirectory, 'docs/readme/getting-started.md'), 'utf8'),
-    ])
+    const specification = await readFile(
+        resolve(repositoryDirectory, 'apps/partners/docs/generated/openapi.json'),
+        'utf8',
+    )
     const document: unknown = JSON.parse(specification)
     assertPublicDocument(document)
-    const apiReference = createApiReference(document)
-    const gettingStarted = prepareGuide(guide, settings)
+    const guides = await Promise.all(
+        guidePages.map(async (page) => ({
+            id: page.id,
+            content: prepareGuide(await readFile(resolve(repositoryDirectory, page.source), 'utf8'), settings, page),
+        })),
+    )
 
+    await rm(generatedDirectory, { recursive: true, force: true })
     await mkdir(resolve(generatedDirectory, 'docs'), { recursive: true })
     await mkdir(resolve(generatedDirectory, 'static'), { recursive: true })
-    await writeFile(resolve(generatedDirectory, 'docs/getting-started.md'), gettingStarted)
-    await writeFile(resolve(generatedDirectory, 'docs/api-reference.md'), apiReference)
+    for (const guide of guides) {
+        await writeFile(resolve(generatedDirectory, `docs/${guide.id}.md`), guide.content)
+    }
     await writeFile(resolve(generatedDirectory, 'static/openapi.json'), `${JSON.stringify(document, null, 4)}\n`)
+    await writeFile(resolve(generatedDirectory, 'sidebar.json'), '[]\n')
+
+    const reference = spawnSync('npm', ['run', 'generate:reference'], {
+        cwd: resolve(__dirname, '..'),
+        env: process.env,
+        stdio: 'inherit',
+    })
+    if (reference.error) throw reference.error
+    if (reference.status !== 0) throw new Error('API reference generation failed')
+    const sidebar = await import(resolve(generatedDirectory, 'docs/reference/sidebar.ts'))
+    await writeFile(resolve(generatedDirectory, 'sidebar.json'), `${JSON.stringify(sidebar.default, null, 4)}\n`)
 }
 
 generateContent().catch((error: unknown) => {

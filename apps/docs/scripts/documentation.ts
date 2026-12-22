@@ -35,6 +35,7 @@ export type DocumentationSettings = {
     onboardingContact: string
     amountUnit: string
 }
+export type DocumentationPage = { id: string; slug: string; title: string }
 
 function documentationUrl(value: string, name: string) {
     let url: URL
@@ -79,15 +80,12 @@ function markdownText(value: string) {
         .replace(/[\\`*_[\]#!|]/g, '\\$&')
 }
 
-function jsonBlock(value: unknown) {
-    const json = JSON.stringify(value, null, 2)
-    const longestFence = Math.max(2, ...(json.match(/`+/g) ?? []).map((match) => match.length))
-    const fence = '`'.repeat(longestFence + 1)
-    return `${fence}json\n${json}\n${fence}`
-}
-
-export function prepareGuide(source: string, settings: DocumentationSettings) {
-    if (!source.trim()) throw new Error('Getting started guide is empty')
+export function prepareGuide(
+    source: string,
+    settings: DocumentationSettings,
+    page: DocumentationPage = { id: 'getting-started', slug: '/', title: 'Getting started' },
+) {
+    if (!source.trim()) throw new Error('Documentation guide is empty')
     const replacements: Record<string, string> = {
         ONBOARDING_CONTACT: markdownText(settings.onboardingContact),
         API_BASE_URL: documentationUrl(settings.apiUrl, 'DOCS_API_URL').href.replace(/\/+$/, ''),
@@ -97,7 +95,7 @@ export function prepareGuide(source: string, settings: DocumentationSettings) {
         /\[(ONBOARDING_CONTACT|API_BASE_URL|AMOUNT_UNIT)\]/g,
         (_, name: string) => replacements[name],
     )
-    return `---\nid: getting-started\nslug: /\ntitle: Getting started\n---\n\n${guide.trimEnd()}\n\n[Browse the API reference](./api-reference.md).\n`
+    return `---\nid: ${page.id}\nslug: ${page.slug}\ntitle: ${JSON.stringify(page.title)}\n---\n\n${guide.trimEnd()}\n`
 }
 
 function invalidDocument(): never {
@@ -222,81 +220,4 @@ export function assertPublicDocument(value: unknown): asserts value is PublicApi
             }
         }
     }
-}
-
-function contentSections(content: Content | undefined, heading: string) {
-    if (!content) return []
-    return Object.entries(content).flatMap(([mediaType, media]) => [
-        `${heading} ${markdownText(mediaType)}`,
-        jsonBlock(media.schema),
-    ])
-}
-
-export function createApiReference(value: unknown) {
-    assertPublicDocument(value)
-    const document = value
-    const sections = [
-        '---\nid: api-reference\nslug: /api-reference\ntitle: API reference\n---',
-        '# API reference',
-        `${markdownText(document.info.title)} · Version ${markdownText(document.info.version)}`,
-        ...(document.info.description ? [markdownText(document.info.description)] : []),
-        '[Getting started](./getting-started.md) · [Download OpenAPI JSON](pathname:///v1/docs/openapi.json)',
-        '## Base URL',
-        ...document.servers.map((server) => `- ${markdownText(server.url)}`),
-        '## Authentication',
-    ]
-    for (const [name, scheme] of Object.entries(document.components.securitySchemes)) {
-        sections.push(`### ${markdownText(name)}`, `Header: ${markdownText(scheme.name)}.`)
-        if (scheme.description) sections.push(markdownText(scheme.description))
-    }
-    for (const [path, methods] of Object.entries(document.paths)) {
-        for (const [method, operation] of Object.entries(methods)) {
-            const security = operation.security ?? document.security ?? []
-            const authentication = security.length
-                ? security
-                      .map(
-                          (requirement) =>
-                              Object.keys(requirement)
-                                  .map((name) => `[${markdownText(name)}](#authentication)`)
-                                  .join(' + ') || 'none declared',
-                      )
-                      .join(' or ')
-                : 'none declared in the OpenAPI contract'
-            sections.push(`## ${method.toUpperCase()} ${markdownText(path)}`, markdownText(operation.summary))
-            if (operation.description) sections.push(markdownText(operation.description))
-            sections.push(`Operation ID: ${markdownText(operation.operationId)}.`, `Authentication: ${authentication}.`)
-            if (operation.tags?.length) sections.push(`Tags: ${operation.tags.map(markdownText).join(', ')}.`)
-            sections.push('### Parameters')
-            if (!operation.parameters?.length) sections.push('No parameters declared.')
-            for (const parameter of operation.parameters ?? []) {
-                sections.push(
-                    `#### ${markdownText(parameter.in)}: ${markdownText(parameter.name)} (${parameter.required ? 'required' : 'optional'})`,
-                )
-                if (parameter.description) sections.push(markdownText(parameter.description))
-                sections.push(jsonBlock(parameter.schema))
-            }
-            sections.push('### Request body')
-            if (!operation.requestBody) sections.push('No request body declared.')
-            else {
-                sections.push(operation.requestBody.required ? 'Required.' : 'Optional.')
-                if (operation.requestBody.description) sections.push(markdownText(operation.requestBody.description))
-                sections.push(...contentSections(operation.requestBody.content, '####'))
-            }
-            sections.push('### Responses')
-            for (const [status, response] of Object.entries(operation.responses)) {
-                sections.push(`#### HTTP ${markdownText(status)} — ${markdownText(response.description)}`)
-                for (const [name, header] of Object.entries(response.headers ?? {})) {
-                    sections.push(`##### Header: ${markdownText(name)}`)
-                    if (header.description) sections.push(markdownText(header.description))
-                    sections.push(jsonBlock(header.schema))
-                }
-                sections.push(...contentSections(response.content, '#####'))
-            }
-        }
-    }
-    sections.push('## Shared schemas', 'Response schema references resolve to the definitions below.')
-    for (const [name, schema] of Object.entries(document.components.schemas)) {
-        sections.push(`### ${markdownText(name)}`, jsonBlock(schema))
-    }
-    return `${sections.join('\n\n')}\n`
 }

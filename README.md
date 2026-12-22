@@ -2,11 +2,11 @@
 
 Slide's backend is an npm monorepo built with TypeScript, NestJS, PostgreSQL, and Prisma. The first application is `apps/partners`, which handles partner and application management, collections, payouts, transaction records, and background payment work. Shared entities, contracts, and utilities live in `packages/core`. Zod validation schemas are centralized in `apps/partners/zod-schemas.ts`.
 
-This README helps a new maintainer run the service, find the relevant code, and understand its conventions. The API reference is generated as OpenAPI and rendered locally with ReDoc.
+This README helps a new maintainer run the service, find the relevant code, and understand its conventions. Partner guides and the API reference use Docusaurus. Maintainers can also generate a complete local ReDoc reference from OpenAPI.
 
 ## Local setup
 
-Use Node.js 22.12 or newer, npm, and access to a PostgreSQL database. Integration tests also require `psql` and `make` on your PATH. Run the commands below from the repository root.
+Use Node.js 22.19 or newer, npm, and access to a PostgreSQL database. Integration tests also require `psql` and `make` on your PATH. Run the commands below from the repository root.
 
 Install dependencies and activate the Git hooks:
 
@@ -45,7 +45,7 @@ In `apps/partners/.env`, set `DATABASE_URL` using the tunnel connection details,
 
 ## API documentation
 
-Open the Docusaurus documentation at <http://localhost:3000/v1/docs>, or `https://<api-host>/v1/docs` on a hosted instance. The existing API serves its static files from `apps/docs/build`; no additional production server is needed. The site includes the getting-started guide and a generated public API reference. Administration endpoints remain available only in the generated local ReDoc HTML.
+Open the Docusaurus documentation at <http://localhost:3000/v1/docs>, or `https://<api-host>/v1/docs` on a hosted instance. The existing API serves its static files from `apps/docs/build`; no additional production server is needed. The site separates partner guides from the API reference. Administration endpoints remain available only in the generated local ReDoc HTML.
 
 Preview Docusaurus without a production build:
 
@@ -53,11 +53,19 @@ Preview Docusaurus without a production build:
 AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:dev
 ```
 
-The development site uses <http://localhost:3001/v1/docs/>. Its guide comes from `docs/readme/getting-started.md`, and its reference comes from the public OpenAPI generator. Content preparation never copies the private ReDoc HTML.
+The development site uses <http://localhost:3001/v1/docs/>. Guides cover onboarding, authentication, applications, collections, payouts, balances, webhooks, statuses, idempotency, pagination, and errors. Each public API operation has its own reference page with authentication, parameters, request examples, and response schemas, grouped by resource in the sidebar.
 
-For deployment, configure the build command as `npm run docs:build` (the root `npm run build` delegates to it), then keep the API's existing start command. The production build creates `apps/docs/build`, which must remain in the deployed application. Restart the API after deploying. Until this output exists, `/v1/docs` returns HTTP 503 while `/v1/openapi.json` remains available. No production build was run during implementation.
+Edit the quickstart in `docs/readme/getting-started.md`, detailed guides in `docs/guides`, and the API overview in `docs/reference/overview.md`. Page metadata is defined in `apps/docs/scripts/guidePages.ts`. The OpenAPI plugin generates endpoint pages from the existing public API contract; do not edit `.generated` files. To regenerate content without starting the development server:
 
-Export these public values when preparing, previewing, or building the site; they are included in the generated pages:
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:prepare
+```
+
+Preparation copies and formats the source guides, validates the public OpenAPI document, and generates the endpoint pages and resource sidebar. It never copies the private ReDoc HTML. The site requires Node.js 22.19 or newer.
+
+For deployment, configure the build command as `npm run docs:build` (the root `npm run build` delegates to it), then keep the API's existing start command. The production build creates `apps/docs/build`, which must remain in the deployed application. Restart the API after deploying. Until this output exists, `/v1/docs` returns HTTP 503 while `/v1/openapi.json` remains available.
+
+Configure these public environment values when preparing, previewing, or building the site; they are included in the generated pages:
 
 - `DOCS_SITE_URL`: public API origin, default `http://localhost:3000`.
 - `DOCS_API_URL`: API base URL, defaulting to the site origin followed by `/v1`.

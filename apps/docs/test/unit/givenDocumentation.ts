@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { PublicApiDocument } from '../../scripts/documentation'
 
 export function givenPublicDocument(): PublicApiDocument {
@@ -59,10 +57,6 @@ export function givenPublicDocument(): PublicApiDocument {
             },
         },
     }
-}
-
-export function givenApiReference() {
-    return readFileSync(resolve(__dirname, 'fixtures/api-reference.md'), 'utf8')
 }
 
 export function givenPrivateDocument(location: string) {

@@ -9,6 +9,7 @@ import {
 } from '@slide/core'
 import { z } from 'zod'
 import { createOpenApiDocument } from '../../../src/documentation/openapi'
+import { endpointSchemas } from '../../../src/middleware/endpointSchemas'
 
 export function givenOpenApiRoutes(includeAdministration = true) {
     return [
@@ -59,6 +60,26 @@ export function givenOpenApiOperations(document = createOpenApiDocument(undefine
     )
 }
 
+export function givenOpenApiOperation(operationId: string) {
+    return givenOpenApiOperations().find((operation) => operation.operationId === operationId)!
+}
+
+export function givenOpenApiEndpointSchema(operationId: string) {
+    return [...endpointSchemas].find(([handler]) => handler.name === operationId)![1]
+}
+
+export function givenOpenApiRequiredParameterExamples() {
+    return givenOpenApiOperations().flatMap((operation) => {
+        const schema = givenOpenApiEndpointSchema(operation.operationId)
+        return operation.parameters
+            .filter((parameter) => parameter.required)
+            .map((parameter) => ({
+                ...parameter,
+                schema: parameter.in === 'path' ? schema.params : schema.headers,
+            }))
+    })
+}
+
 export function givenOpenApiOperationRoutes(document = createOpenApiDocument(undefined, true)) {
     return givenOpenApiOperations(document)
         .map(({ method, path, operationId, security }) => ({ method, path, operationId, security }))
@@ -89,6 +110,14 @@ export function givenJsonSchema(schema: z.ZodType, io: 'input' | 'output') {
 
 export function givenOpenApiParameters(path: string, operationId: string) {
     const pathParameter = path.match(/\{([^}]+)\}/)?.[1]
+    const pathExamples: Record<string, string> = {
+        partnerId: '10000000-0000-4000-8000-000000000001',
+        appId: '20000000-0000-4000-8000-000000000001',
+        collectionId: '30000000-0000-4000-8000-000000000001',
+        payoutId: '30000000-0000-4000-8000-000000000002',
+        transactionId: '40000000-0000-4000-8000-000000000001',
+        phoneNumber: '+260961234567',
+    }
     const listOperations = [
         'getAdminPartners',
         'getPartnerApplications',
@@ -107,6 +136,7 @@ export function givenOpenApiParameters(path: string, operationId: string) {
                           pathParameter === 'phoneNumber'
                               ? { type: 'string', pattern: '^\\+?260\\d{9}$' }
                               : givenJsonSchema(AdminPartnerParams.shape.partnerId, 'input'),
+                      example: pathExamples[pathParameter],
                   },
               ]
             : []),
@@ -134,10 +164,34 @@ export function givenOpenApiParameters(path: string, operationId: string) {
                       in: 'header',
                       required: true,
                       schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,128}$' },
+                      example: operationId === 'postCollection' ? 'collection_order_1001' : 'payout_transfer_1001',
                   },
               ]
             : []),
     ]
+}
+
+export function givenOpenApiRequestBodyExamples(): Record<string, object> {
+    const payment = {
+        amount: 1000,
+        currency: 'ZMW',
+        reference: 'order_1001',
+        phoneNumber: '+260961234567',
+        operator: 'mtn',
+    }
+    return {
+        postAdminPartner: { name: 'Example partner', email: 'partner@example.com' },
+        patchAdminPartner: { name: 'Example partner', email: 'partner@example.com', active: false },
+        postPartnerApplication: { name: 'Example application' },
+        patchPartnerApplication: { name: 'Example application', active: false },
+        patchPartnerConfig: {
+            collectionWebhookUrl: 'https://example.com/webhooks/collections',
+            payoutWebhookUrl: 'https://example.com/webhooks/payouts',
+            webhookSecret: 'example_webhook_secret_do_not_use_in_production',
+        },
+        postCollection: payment,
+        postPayout: { ...payment, reference: 'transfer_1001' },
+    }
 }
 
 export function givenOpenApiRequestBody(operationId: string) {
@@ -166,8 +220,10 @@ export function givenOpenApiRequestBody(operationId: string) {
             'application/json': {
                 schema: {
                     ...givenJsonSchema(schema, 'input'),
+                    examples: [givenOpenApiRequestBodyExamples()[operationId]],
                     ...(operationId.startsWith('patch') ? { minProperties: 1 } : {}),
                 },
+                example: givenOpenApiRequestBodyExamples()[operationId],
             },
         },
     }

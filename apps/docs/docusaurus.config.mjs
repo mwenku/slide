@@ -20,7 +20,7 @@ export default {
     trailingSlash: true,
     onBrokenLinks: 'throw',
     staticDirectories: ['.generated/static'],
-    markdown: { format: 'md' },
+    markdown: { format: 'detect' },
     presets: [
         [
             'classic',
@@ -29,18 +29,50 @@ export default {
                     path: '.generated/docs',
                     routeBasePath: '/',
                     sidebarPath: fileURLToPath(new URL('./sidebars.mjs', import.meta.url)),
+                    docItemComponent: '@theme/ApiItem',
                 },
                 blog: false,
                 pages: false,
+                theme: { customCss: fileURLToPath(new URL('./src/css/custom.css', import.meta.url)) },
             },
         ],
     ],
+    plugins: [
+        [
+            'docusaurus-plugin-openapi-docs',
+            {
+                id: 'openapi',
+                docsPluginId: 'classic',
+                config: {
+                    partners: {
+                        specPath: '.generated/static/openapi.json',
+                        outputDir: '.generated/docs/reference',
+                        downloadUrl: '/v1/docs/openapi.json',
+                        showInfoPage: false,
+                        externalJsonProps: false,
+                        template: 'templates/operation.mustache',
+                        sidebarOptions: { groupPathsBy: 'tag', sidebarCollapsed: false },
+                    },
+                },
+            },
+        ],
+    ],
+    themes: ['docusaurus-theme-openapi-docs'],
     themeConfig: {
+        colorMode: { defaultMode: 'light', respectPrefersColorScheme: true },
+        docs: { sidebar: { hideable: true, autoCollapseCategories: true } },
+        api: {
+            authPersistence: false,
+            sidebarMethodBadges: true,
+            schemaExpansion: { enabled: true, default: 1, max: 4, persist: false },
+        },
+        prism: { additionalLanguages: ['bash', 'json', 'http'] },
+        languageTabs: [{ language: 'curl' }, { language: 'nodejs' }, { language: 'python' }],
         navbar: {
             title: 'Slide',
             items: [
-                { type: 'doc', docId: 'getting-started', label: 'Getting started', position: 'left' },
-                { type: 'doc', docId: 'api-reference', label: 'API reference', position: 'left' },
+                { type: 'docSidebar', sidebarId: 'guides', label: 'Guides', position: 'left' },
+                { type: 'docSidebar', sidebarId: 'apiReference', label: 'API reference', position: 'left' },
                 { href: 'pathname:///v1/docs/openapi.json', label: 'OpenAPI JSON', position: 'right' },
             ],
         },

@@ -64,13 +64,49 @@ const tagDescriptions: Record<string, string> = {
     Health: 'Check whether the service is responding.',
 }
 
+const paymentRequestExample = {
+    amount: 1000,
+    currency: 'ZMW',
+    reference: 'order_1001',
+    phoneNumber: '+260961234567',
+    operator: 'mtn',
+}
+
+const requestBodyExamples: Record<string, object> = {
+    postAdminPartner: { name: 'Example partner', email: 'partner@example.com' },
+    patchAdminPartner: { name: 'Example partner', email: 'partner@example.com', active: false },
+    postPartnerApplication: { name: 'Example application' },
+    patchPartnerApplication: { name: 'Example application', active: false },
+    patchPartnerConfig: {
+        collectionWebhookUrl: 'https://example.com/webhooks/collections',
+        payoutWebhookUrl: 'https://example.com/webhooks/payouts',
+        webhookSecret: 'example_webhook_secret_do_not_use_in_production',
+    },
+    postCollection: paymentRequestExample,
+    postPayout: { ...paymentRequestExample, reference: 'transfer_1001' },
+}
+
+const pathParameterExamples: Record<string, string> = {
+    partnerId: '10000000-0000-4000-8000-000000000001',
+    appId: '20000000-0000-4000-8000-000000000001',
+    collectionId: '30000000-0000-4000-8000-000000000001',
+    payoutId: '30000000-0000-4000-8000-000000000002',
+    transactionId: '40000000-0000-4000-8000-000000000001',
+    phoneNumber: '+260961234567',
+}
+
+const headerParameterExamples: Record<string, Record<string, string>> = {
+    postCollection: { 'idempotency-key': 'collection_order_1001' },
+    postPayout: { 'idempotency-key': 'payout_transfer_1001' },
+}
+
 function jsonSchema(schema: z.ZodType, io: 'input' | 'output') {
     const converted = z.toJSONSchema(schema, { io })
     delete converted.$schema
     return converted
 }
 
-function parameters(schema: z.ZodType, location: 'path' | 'query' | 'header') {
+function parameters(schema: z.ZodType, location: 'path' | 'query' | 'header', examples: Record<string, string> = {}) {
     if (schema === HttpHeadersSchema) return []
     if (!(schema instanceof z.ZodObject)) throw new Error(`Expected an object schema for ${location} parameters`)
     return Object.entries(schema.shape as Record<string, z.ZodType>).map(([name, property]) => ({
@@ -78,6 +114,7 @@ function parameters(schema: z.ZodType, location: 'path' | 'query' | 'header') {
         in: location,
         required: location === 'path' || !property.safeParse(undefined).success,
         schema: jsonSchema(property, 'input'),
+        ...(examples[name] !== undefined ? { example: examples[name] } : {}),
         ...(name === 'limit' ? { description: 'Decimal integer from 1 to 100. Defaults to 20.' } : {}),
     }))
 }
@@ -158,6 +195,8 @@ function operation(controller: Function, handler: Function, method: string) {
         }
     }
     const body = jsonSchema(schema.rawBody ? z.unknown() : schema.body, 'input')
+    const bodyExample = requestBodyExamples[handler.name]
+    if (bodyExample) body.examples = [bodyExample]
     if (method === 'patch') body.minProperties = 1
     return {
         operationId: handler.name,
@@ -165,15 +204,20 @@ function operation(controller: Function, handler: Function, method: string) {
         tags: [controllerTags[controller.name] ?? controller.name],
         security: authentication,
         parameters: [
-            ...parameters(schema.params, 'path'),
+            ...parameters(schema.params, 'path', pathParameterExamples),
             ...parameters(schema.query, 'query'),
-            ...parameters(schema.headers, 'header'),
+            ...parameters(schema.headers, 'header', headerParameterExamples[handler.name]),
         ],
         ...(schema.body !== EmptyBodySchema
             ? {
                   requestBody: {
                       required: !schema.body.safeParse(undefined).success,
-                      content: { 'application/json': { schema: body } },
+                      content: {
+                          'application/json': {
+                              schema: body,
+                              ...(bodyExample ? { example: bodyExample } : {}),
+                          },
+                      },
                   },
               }
             : {}),

@@ -1,0 +1,36 @@
+{
+    "name": "slide",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "workspaces": [
+        "apps/*",
+        "packages/*"
+    ],
+    "engines": {
+        "node": ">=22"
+    },
+    "scripts": {
+        "partners": "npm run dev --workspace @slide/api-partners",
+        "test:unit": "jest --runInBand",
+        "test:integration": "jest --config jest.integration.config.mjs --runInBand",
+        "typecheck": "tsc --noEmit",
+        "prettier": "prettier --write .",
+        "prettier:check": "prettier --check .",
+        "prepare": "husky",
+        "db:generate": "npm run db:generate --workspace @slide/api-partners",
+        "db:migrate": "npm run db:migrate --workspace @slide/api-partners"
+    },
+    "devDependencies": {
+        "@types/express": "^5.0.0",
+        "@types/jest": "^30.0.0",
+        "@types/node": "^22.0.0",
+        "husky": "9.1.7",
+        "jest": "^30.5.2",
+        "prettier": "3.7.4",
+        "prettier-plugin-organize-imports": "4.3.0",
+        "ts-jest": "^29.4.15",
+        "ts-node": "^10.9.2",
+        "typescript": "~5.9.3"
+    }
+}

@@ -1,0 +1,21 @@
+import type { z } from 'zod'
+import type { Operator, ProviderNotification } from './entities/Payment'
+import type { ProviderRequestSchema, ProviderResultSchema } from './provider-schemas'
+
+export type ProviderRequest = z.infer<typeof ProviderRequestSchema>
+export type ProviderResult = z.infer<typeof ProviderResultSchema>
+
+export interface PaymentProvider {
+    sandbox: boolean
+    collect(request: ProviderRequest): Promise<ProviderResult>
+    payout(request: ProviderRequest): Promise<ProviderResult>
+    getStatus(reference: string): Promise<ProviderResult>
+    parseNotification(
+        body: Uint8Array,
+        headers: Record<string, string | string[] | undefined>,
+    ): Promise<ProviderNotification>
+}
+
+export interface PaymentProviderRegistry {
+    get(operator: Operator): PaymentProvider
+}

@@ -1,0 +1,9 @@
+node_modules/
+cdk.out/
+coverage/
+dist/
+tmp/
+.husky/_/
+.env
+.env.*
+package-lock.json

@@ -6,7 +6,7 @@ This README helps a new maintainer run the service, find the relevant code, and 
 
 ## Local setup
 
-Use Node.js 22.12 or newer, npm, and a running local PostgreSQL database. Integration tests also require `psql` and `make` on your PATH. Run the commands below from the repository root.
+Use Node.js 22.12 or newer, npm, and access to a PostgreSQL database. Integration tests also require `psql` and `make` on your PATH. Run the commands below from the repository root.
 
 Install dependencies and activate the Git hooks:
 
@@ -21,7 +21,7 @@ If `apps/partners/.env` does not exist, create it from the example:
 AWS_PROFILE=cc-dev PREFIX=mwelwa cp apps/partners/.env.example apps/partners/.env
 ```
 
-Set `DATABASE_URL` to an existing local PostgreSQL database and configure the application values described below. Then generate the Prisma client, apply the committed migrations, and start the service:
+Set `DATABASE_URL` to an existing local PostgreSQL database, or use the Railway sandbox tunnel described below, and configure the application values. Then generate the Prisma client, apply the committed migrations, and start the service:
 
 ```sh
 AWS_PROFILE=cc-dev PREFIX=mwelwa npm run db:generate
@@ -30,6 +30,18 @@ AWS_PROFILE=cc-dev PREFIX=mwelwa npm run partners
 ```
 
 The development script loads `apps/partners/.env` before starting the application. Exported environment values take precedence. The service listens on port 3000 unless `PORT` is set.
+
+### Railway sandbox tunnel
+
+With the Railway CLI installed, authenticated, and linked to your sandbox environment, open a tunnel to `Postgres-PR2U`:
+
+```sh
+AWS_PROFILE=cc-dev PREFIX=mwelwa make db-tunnel
+```
+
+This runs `railway connect Postgres-PR2U --tunnel-only --port 5433`. Keep the terminal open while using the sandbox database; Ctrl+C closes the tunnel.
+
+In `apps/partners/.env`, set `DATABASE_URL` using the tunnel connection details, with host `127.0.0.1` and port `5433`. Keep the database's credentials, database name, and connection parameters. Start the API in a separate terminal.
 
 ## API documentation
 

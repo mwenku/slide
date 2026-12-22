@@ -1,29 +1,16 @@
 import { ServiceUnavailableError } from '@slide/core'
-import { z } from 'zod'
 import type { OperatorTokenDependencies } from '../../utils/operatorToken'
 import { OperatorToken } from '../../utils/operatorToken'
+import {
+    AirtelAuthenticationParamsSchema as authenticationParamsSchema,
+    AirtelTokenRequestSchema as tokenRequestSchema,
+} from '../../zod-schemas'
 
 export type AirtelClientParams = {
     tokenUrl: string
     clientId: string
     clientSecret: string
 }
-
-const credentialSchema = z.string().refine((value) => value.trim().length > 0 && !/[\x00-\x1F\x7F]/.test(value))
-const authenticationParamsSchema = z
-    .object({
-        tokenUrl: z.string().min(1),
-        clientId: credentialSchema,
-        clientSecret: credentialSchema,
-    })
-    .strict()
-const tokenRequestSchema = z
-    .object({
-        client_id: credentialSchema,
-        client_secret: credentialSchema,
-        grant_type: z.literal('client_credentials'),
-    })
-    .strict()
 
 export class AirtelClient {
     private token?: OperatorToken

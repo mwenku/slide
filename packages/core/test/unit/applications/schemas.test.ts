@@ -1,11 +1,11 @@
-import type { ZodType } from 'zod'
 import {
     CreatePartnerApplicationRequest,
     GetPartnerApplicationsQueryParams,
     PartnerApplicationParams,
     PatchPartnerApplicationRequest,
     PatchPartnerApplicationWebhookConfigurationRequest,
-} from '../../../src/application-schemas'
+} from '@slide/core'
+import type { ZodType } from 'zod'
 import { ValidationError } from '../../../src/errors'
 import { validateInput } from '../../../src/utils/validateInput'
 

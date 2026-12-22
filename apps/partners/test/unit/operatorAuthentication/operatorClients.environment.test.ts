@@ -159,7 +159,7 @@ it.each([
                 },
             ],
             [
-                `${baseUrl}/disbursement/token`,
+                `${baseUrl}/disbursement/token${environment === 'sandbox' ? '/' : ''}`,
                 {
                     method: 'POST',
                     headers: {

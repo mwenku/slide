@@ -1,6 +1,6 @@
 import type { z } from 'zod'
+import type { ProviderRequestSchema, ProviderResultSchema } from '../../../apps/partners/zod-schemas'
 import type { Operator, ProviderNotification } from './entities/Payment'
-import type { ProviderRequestSchema, ProviderResultSchema } from './provider-schemas'
 
 export type ProviderRequest = z.infer<typeof ProviderRequestSchema>
 export type ProviderResult = z.infer<typeof ProviderResultSchema>

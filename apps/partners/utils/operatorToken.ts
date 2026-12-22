@@ -1,6 +1,9 @@
 import type { Operator } from '@slide/core'
 import { ServiceUnavailableError } from '@slide/core'
-import { z } from 'zod'
+import {
+    OperatorTokenRequestSchema as tokenRequestSchema,
+    OperatorTokenResponseSchema as tokenResponseSchema,
+} from '../zod-schemas'
 
 export type OperatorTokenRequest = {
     url: string
@@ -12,54 +15,6 @@ export type OperatorTokenDependencies = {
     fetch: typeof fetch
     now: () => number
 }
-
-const tokenRequestSchema = z
-    .object({
-        url: z.string().refine((value) => {
-            const authority = value.split(/[/?#]/)[2]
-            if (
-                !authority ||
-                authority.includes('@') ||
-                !/^https:\/\//i.test(value) ||
-                /\s/.test(value) ||
-                value.includes('\\') ||
-                value.includes('#')
-            ) {
-                return false
-            }
-            try {
-                const destination = new URL(value)
-                return destination.protocol === 'https:' && !destination.username && !destination.password
-            } catch {
-                return false
-            }
-        }),
-        headers: z.record(z.string(), z.string()),
-        body: z.string().optional(),
-    })
-    .strict()
-
-const tokenResponseSchema = z
-    .object({
-        access_token: z
-            .string()
-            .min(1)
-            .max(16384)
-            .regex(/^[A-Za-z0-9._~+/-]+=*$/)
-            .refine((value) => !/\s/.test(value)),
-        token_type: z.string().refine((value) => value.toLowerCase() === 'bearer'),
-        expires_in: z
-            .union([
-                z.number(),
-                z
-                    .string()
-                    .regex(/^[1-9]\d*$/)
-                    .refine((value) => value.trim() === value)
-                    .transform(Number),
-            ])
-            .pipe(z.number().int().positive().max(31536000)),
-    })
-    .strict()
 
 export async function readOperatorJsonResponse(response: Response) {
     if (!response.body) {
@@ -144,6 +99,9 @@ export class OperatorToken {
                 throw new Error()
             }
             const responseBody = tokenResponseSchema.parse(await readOperatorJsonResponse(response))
+            if (responseBody.token_type === 'access_token' && this.operator !== 'mtn') {
+                throw new Error()
+            }
             const lifetime = responseBody.expires_in * 1000
             const expiresAt = startedAt + lifetime - Math.min(30000, lifetime / 10)
             if (this.dependencies.now() >= expiresAt) {

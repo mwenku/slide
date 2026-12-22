@@ -1,6 +1,6 @@
+import { IdempotencyKey, PaymentParams, TransactionParams } from '@slide/core'
 import type { ZodType } from 'zod'
 import { createPaymentSchema } from '../../../src'
-import { IdempotencyKey, PaymentParams, TransactionParams } from '../../../src/payment-schemas'
 import { validateInput } from '../../../src/utils/validateInput'
 import { expectPaymentValidationError } from './expectPaymentValidationError'
 import { givenInvalidPaymentAmounts, givenPaymentInput, paymentCursor, paymentOperators } from './givenPayment'

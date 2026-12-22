@@ -1,6 +1,6 @@
+import { PartnerCursorSchema } from '../../../../apps/partners/zod-schemas'
 import type { PartnerCursor } from '../entities/Partner'
 import { ValidationError } from '../errors'
-import { PartnerCursorSchema } from '../zod-schemas'
 
 export function decodeCursor(cursor?: string): PartnerCursor | undefined {
     if (!cursor) {

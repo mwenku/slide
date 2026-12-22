@@ -1,5 +1,5 @@
+import { ProviderRequestSchema, ProviderResultSchema } from '@slide/core'
 import type { ProviderRequest, ProviderResult } from '../../src/provider'
-import { ProviderRequestSchema, ProviderResultSchema } from '../../src/provider-schemas'
 import { validateInput } from '../../src/utils/validateInput'
 import { expectPaymentValidationError } from './payments/expectPaymentValidationError'
 import { givenInvalidPaymentAmounts, givenPaymentInput, paymentCursor, paymentOperators } from './payments/givenPayment'

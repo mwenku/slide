@@ -48,7 +48,7 @@ describe('MtnClient', () => {
         {
             environment: 'sandbox',
             type: 'payout',
-            url: 'https://sandbox.momodeveloper.mtn.com/disbursement/token',
+            url: 'https://sandbox.momodeveloper.mtn.com/disbursement/token/',
             authorization: 'Basic YWRtaW46c2VjcmV0',
             subscriptionKey: 'payout-subscription-key',
             targetEnvironment: 'sandbox',
@@ -142,7 +142,7 @@ describe('MtnClient', () => {
                 },
             ],
             [
-                'https://sandbox.momodeveloper.mtn.com/disbursement/token',
+                'https://sandbox.momodeveloper.mtn.com/disbursement/token/',
                 {
                     Accept: 'application/json',
                     Authorization: 'Basic YWRtaW46c2VjcmV0',

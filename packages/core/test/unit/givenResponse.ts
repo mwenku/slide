@@ -1,4 +1,3 @@
-import type { ZodType } from 'zod'
 import {
     ApiKeyResponseSchema,
     CollectionResponseSchema,
@@ -21,7 +20,8 @@ import {
     TransactionResponseSchema,
     TransactionsResponseSchema,
     ValidationErrorResponseSchema,
-} from '../../src/response-schemas'
+} from '@slide/core'
+import type { ZodType } from 'zod'
 import { givenPartnerApplication, givenPartnerApplicationConfig } from './applications/givenPartnerApplication'
 import { givenPartner } from './givenPartner'
 import { givenEncodedPaymentCursor, givenPayment } from './payments/givenPayment'

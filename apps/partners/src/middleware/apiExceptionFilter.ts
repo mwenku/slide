@@ -1,7 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common'
-import { ApplicationError, ErrorResponseSchema, ValidationError, ValidationErrorResponseSchema } from '@slide/core'
+import { ApiErrorResponseSchema, ApplicationError, ErrorResponseSchema, ValidationError } from '@slide/core'
 import type { Response } from 'express'
-import { z } from 'zod'
 import { internalError } from '../../utils/endpointResponses'
 import { logger } from '../logger'
 
@@ -23,8 +22,6 @@ const parserErrorStatuses: Record<string, number> = {
     'request.aborted': 400,
     'request.size.invalid': 400,
 }
-
-const errorResponseSchema = z.union([ErrorResponseSchema, ValidationErrorResponseSchema])
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -61,7 +58,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
 
     private respond(response: Response, statusCode: number, body: unknown) {
-        const parsed = errorResponseSchema.safeParse(body)
+        const parsed = ApiErrorResponseSchema.safeParse(body)
         if (!parsed.success) {
             logger.error('Error response contract validation failed')
             response.status(500).json(ErrorResponseSchema.parse(internalError()))

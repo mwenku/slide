@@ -9,6 +9,25 @@ import {
 } from './givenOperatorToken'
 
 describe('OperatorToken', () => {
+    it('accepts the native MTN access_token type and caches its token', async () => {
+        const { client, dependencies } = givenOperatorToken(givenOperatorTokenRequest(), 'mtn')
+        dependencies.fetch.mockResolvedValueOnce(givenOperatorTokenResponse({ token_type: 'access_token' }))
+
+        await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
+        await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
+        expect(dependencies.fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('rejects the MTN token type for Airtel without caching it', async () => {
+        const { client, dependencies } = givenOperatorToken()
+        dependencies.fetch.mockResolvedValueOnce(givenOperatorTokenResponse({ token_type: 'access_token' }))
+            .mockResolvedValueOnce(givenOperatorTokenResponse())
+
+        await expectOperatorTokenError(client.getAccessToken())
+        await expect(client.getAccessToken()).resolves.toBe('fixture-access-token')
+        expect(dependencies.fetch).toHaveBeenCalledTimes(2)
+    })
+
     it('posts the complete configured request with a real abort signal and caches the returned token', async () => {
         const { client, dependencies } = givenOperatorToken()
         dependencies.fetch.mockResolvedValueOnce(givenOperatorTokenResponse())

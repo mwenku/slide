@@ -11,7 +11,7 @@ import {
     PayoutsResponseSchema,
     ProviderWebhookResponseSchema,
     ValidationErrorResponseSchema,
-} from '../../src/response-schemas'
+} from '@slide/core'
 import {
     givenChangedResponse,
     givenPaginatedResponseCases,

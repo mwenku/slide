@@ -205,7 +205,7 @@ function operation(controller: Function, handler: Function, method: string) {
     }
 }
 
-export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1') {
+export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', includeAdministration = false) {
     const paths: Record<string, Record<string, ReturnType<typeof operation>>> = {}
     const controllers: Function[] = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule)
     for (const controller of controllers) {
@@ -214,6 +214,13 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1') {
             const requestMethod: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler)
             if (requestMethod === undefined) continue
             const method = RequestMethod[requestMethod].toLowerCase()
+            const documentedOperation = operation(controller, handler, method)
+            if (
+                !includeAdministration &&
+                documentedOperation.security.some((requirement) => 'adminBearer' in requirement)
+            ) {
+                continue
+            }
             const route = [Reflect.getMetadata(PATH_METADATA, controller), Reflect.getMetadata(PATH_METADATA, handler)]
                 .join('/')
                 .split('/')
@@ -223,7 +230,7 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1') {
             const path = `/${route}`
             paths[path] ??= {}
             if (paths[path][method]) throw new Error(`Duplicate API route: ${method.toUpperCase()} ${path}`)
-            paths[path][method] = operation(controller, handler, method)
+            paths[path][method] = documentedOperation
         }
     }
     return {
@@ -231,19 +238,24 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1') {
         info: {
             title: 'Slide Partners API',
             version: '0.1.0',
-            description:
-                'Partner administration, applications, collections, payouts, transactions, and account-holder lookup. Administrative requests use a bearer credential; partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+            description: `${includeAdministration ? 'Partner administration, applications' : 'Applications'}, collections, payouts, transactions, and account-holder lookup. ${includeAdministration ? 'Administrative requests use a bearer credential; partner' : 'Partner'} and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.`,
         },
         servers: [{ url: serverUrl }],
-        tags: Object.values(controllerTags).map((name) => ({ name, description: tagDescriptions[name] })),
+        tags: Object.values(controllerTags)
+            .filter((name) => includeAdministration || name !== 'Administration')
+            .map((name) => ({ name, description: tagDescriptions[name] })),
         paths,
         components: {
             securitySchemes: {
-                adminBearer: {
-                    type: 'http',
-                    scheme: 'bearer',
-                    description: 'ADMIN_API_KEY, supplied as Authorization: Bearer <key>.',
-                },
+                ...(includeAdministration
+                    ? {
+                          adminBearer: {
+                              type: 'http',
+                              scheme: 'bearer',
+                              description: 'ADMIN_API_KEY, supplied as Authorization: Bearer <key>.',
+                          },
+                      }
+                    : {}),
                 partnerApiKey: {
                     type: 'apiKey',
                     in: 'header',

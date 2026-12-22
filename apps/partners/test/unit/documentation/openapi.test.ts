@@ -3,10 +3,13 @@ import { HealthController } from '../../../src/handlers/health/getHealth'
 import { endpointSchemas } from '../../../src/middleware/endpointSchemas'
 import {
     givenJsonSchema,
+    givenOpenApiOperationRoutes,
     givenOpenApiOperations,
     givenOpenApiParameters,
+    givenOpenApiPaths,
     givenOpenApiRequestBody,
     givenOpenApiRoutes,
+    givenOpenApiTagNames,
 } from './givenOpenApi'
 
 jest.mock('../../../src/database', () => ({ Database: class {} }))
@@ -22,16 +25,77 @@ describe('createOpenApiDocument', () => {
         expect(document.servers).toStrictEqual([{ url: expectedUrl }])
     })
 
-    it('documents exactly every current method, unversioned path, operation identifier and credential scope', () => {
-        const routes = givenOpenApiOperations()
-            .map(({ method, path, operationId, security }) => ({ method, path, operationId, security }))
-            .sort((firstRoute, secondRoute) => firstRoute.operationId.localeCompare(secondRoute.operationId))
+    it('defaults to the public document with administration explicitly disabled', () => {
+        expect(createOpenApiDocument()).toStrictEqual(createOpenApiDocument(undefined, false))
+    })
 
-        expect(routes).toStrictEqual(givenOpenApiRoutes())
+    it.each([undefined, false])(
+        'excludes exactly the five administration operations for public option %p',
+        (includeAdministration) => {
+            const document = createOpenApiDocument(undefined, includeAdministration)
+
+            expect(Object.keys(document.paths).sort()).toStrictEqual(givenOpenApiPaths(false))
+            expect(givenOpenApiOperationRoutes(document)).toStrictEqual(givenOpenApiRoutes(false))
+        },
+    )
+
+    it('documents every current method, unversioned path, operation identifier and credential scope locally', () => {
+        const document = createOpenApiDocument(undefined, true)
+
+        expect(Object.keys(document.paths).sort()).toStrictEqual(givenOpenApiPaths())
+        expect(givenOpenApiOperationRoutes(document)).toStrictEqual(givenOpenApiRoutes())
+    })
+
+    it.each([false, true])('documents exactly the tags for administration option %p', (includeAdministration) => {
+        const document = createOpenApiDocument(undefined, includeAdministration)
+
+        expect(document.tags.map(({ name }) => name)).toStrictEqual(givenOpenApiTagNames(includeAdministration))
+    })
+
+    it('excludes administrative authentication from all public information and tag metadata', () => {
+        const document = createOpenApiDocument()
+
+        expect(
+            JSON.stringify({ info: document.info, tags: document.tags }).match(/admin|bearer|authorization/gi),
+        ).toBeNull()
+    })
+
+    it.each([
+        {
+            includeAdministration: false,
+            description:
+                'Applications, collections, payouts, transactions, and account-holder lookup. Partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+        },
+        {
+            includeAdministration: true,
+            description:
+                'Partner administration, applications, collections, payouts, transactions, and account-holder lookup. Administrative requests use a bearer credential; partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+        },
+    ])(
+        'documents the exact information for administration option $includeAdministration',
+        ({ includeAdministration, description }) => {
+            expect(createOpenApiDocument(undefined, includeAdministration).info).toStrictEqual({
+                title: 'Slide Partners API',
+                version: '0.1.0',
+                description,
+            })
+        },
+    )
+
+    it('publishes only the unchanged partner and application key schemes and shared schemas', () => {
+        const document = createOpenApiDocument()
+        const localDocument = createOpenApiDocument(undefined, true)
+        const { partnerApiKey, applicationApiKey } = localDocument.components.securitySchemes
+
+        expect(Object.keys(document.components.securitySchemes)).toStrictEqual(['partnerApiKey', 'applicationApiKey'])
+        expect(document.components).toStrictEqual({
+            securitySchemes: { partnerApiKey, applicationApiKey },
+            schemas: localDocument.components.schemas,
+        })
     })
 
     it('defines the separate bearer, partner key and application key schemes', () => {
-        expect(createOpenApiDocument().components.securitySchemes).toStrictEqual({
+        expect(createOpenApiDocument(undefined, true).components.securitySchemes).toStrictEqual({
             adminBearer: {
                 type: 'http',
                 scheme: 'bearer',

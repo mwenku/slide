@@ -5,7 +5,6 @@
     "scripts": {
         "start": "node -r ts-node/register src/main.ts",
         "docs:generate": "node -r ts-node/register scripts/generateApiDocs.ts",
-        "docs:serve": "npm run docs:generate && node scripts/serveApiDocs.mjs",
         "dev": "nodemon --watch src --watch utils --watch zod-schemas.ts --watch ../../packages/core/src --ext ts,json --exec \"node --env-file-if-exists=.env -r ts-node/register src/main.ts\"",
         "db:generate": "prisma generate",
         "db:migrate": "prisma migrate deploy"
@@ -19,9 +18,11 @@
         "prisma": "6.19.1",
         "reflect-metadata": "^0.2.2",
         "rxjs": "^7.8.2",
+        "swagger-ui-dist": "5.36.0",
         "zod": "^4.3.6"
     },
     "devDependencies": {
+        "@types/swagger-ui-dist": "3.30.6",
         "nodemon": "3.1.14"
     }
 }

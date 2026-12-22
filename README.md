@@ -33,7 +33,9 @@ The development script loads `apps/partners/.env` before starting the applicatio
 
 ## API documentation
 
-The running API serves its OpenAPI 3.1 document at <http://localhost:3000/v1/openapi.json> without authentication. On a hosted instance, use `https://<api-host>/v1/openapi.json`. The document uses `/v1` as its server URL, so API requests target the same host and port serving the document. Restart the service after deploying this change.
+Open Swagger UI at <http://localhost:3000/v1/docs>, or `https://<api-host>/v1/docs` on a hosted instance. It runs inside the existing API service and serves its JavaScript and CSS locally. It uses the public OpenAPI document, so administration endpoints remain available only in the generated local ReDoc HTML. Restart the API after deploying this change.
+
+The running API serves its OpenAPI 3.1 document at <http://localhost:3000/v1/openapi.json> without authentication. On a hosted instance, use `https://<api-host>/v1/openapi.json`. This public document excludes administration endpoints and the administrative bearer scheme. The document uses `/v1` as its server URL, so API requests target the same host and port serving the document. Restart the service after deploying this change.
 
 Generate an OpenAPI 3.1 file and a ReDoc page from the repository root:
 
@@ -41,15 +43,15 @@ Generate an OpenAPI 3.1 file and a ReDoc page from the repository root:
 AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:generate
 ```
 
-The output is `apps/partners/docs/generated/openapi.json` and `apps/partners/docs/generated/index.html`. Import the JSON file into API tooling or provide it to API consumers. Generated files are ignored by Git; regenerate them after contract changes.
+The output is `apps/partners/docs/generated/openapi.json` and `apps/partners/docs/generated/index.html`. The JSON file excludes administration endpoints and can be imported into API tooling or provided to API consumers. The local ReDoc HTML includes the complete reference with administration endpoints. Generated files are ignored by Git; regenerate them after contract changes.
 
-To generate the files and serve the reference at <http://127.0.0.1:4000>:
+Open `apps/partners/docs/generated/index.html` directly in your browser. On macOS:
 
 ```sh
-AWS_PROFILE=cc-dev PREFIX=mwelwa npm run docs:serve
+AWS_PROFILE=cc-dev PREFIX=mwelwa open apps/partners/docs/generated/index.html
 ```
 
-Stop the server with Ctrl+C. ReDoc loads its pinned renderer from a CDN, so viewing the page requires internet access. Use the local server instead of opening the HTML file directly. Set `API_DOCS_PORT` to change the documentation port. The API server URL defaults to `http://localhost:3000/v1`; override it when generating or serving docs:
+ReDoc loads its pinned 2.5.3 renderer from a CDN, so viewing the page requires internet access. No local documentation server is needed. The API server URL defaults to `http://localhost:3000/v1`; override it when generating docs:
 
 ```sh
 AWS_PROFILE=cc-dev PREFIX=mwelwa API_DOCS_SERVER_URL=https://api.example.com/v1 npm run docs:generate
@@ -59,7 +61,7 @@ Documentation commands require installed npm dependencies and the generated Pris
 
 Routes, methods, success status codes, cache headers, and authentication scopes come from NestJS metadata. Request and response schemas come from [endpointSchemas.ts](apps/partners/src/middleware/endpointSchemas.ts) and the existing Zod contracts. Summaries and behavioral notes live in [openapi.ts](apps/partners/src/documentation/openapi.ts); add documentation there when adding a route. Unit tests check route coverage and key documentation contracts. Custom Zod refinements cannot all be expressed in JSON Schema; runtime validation remains authoritative.
 
-The reference includes administrative, partner, application, user, health, and incoming provider-notification endpoints. It describes the current provider limitation: new collections, payouts, and incoming notifications return 503 until adapters are configured.
+The local ReDoc reference includes administrative, partner, application, user, health, and incoming provider-notification endpoints. It describes the current provider limitation: new collections, payouts, and incoming notifications return 503 until adapters are configured.
 
 ## Configuration
 

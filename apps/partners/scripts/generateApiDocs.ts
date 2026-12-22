@@ -5,6 +5,7 @@ import { createOpenApiDocument } from '../src/documentation/openapi'
 async function generateApiDocs() {
     const directory = resolve(__dirname, '../docs/generated')
     const document = createOpenApiDocument(process.env.API_DOCS_SERVER_URL)
+    const redocDocument = createOpenApiDocument(process.env.API_DOCS_SERVER_URL, true)
     await mkdir(directory, { recursive: true })
     await writeFile(resolve(directory, 'openapi.json'), `${JSON.stringify(document, null, 4)}\n`)
     await writeFile(
@@ -18,8 +19,11 @@ async function generateApiDocs() {
         <style>body { margin: 0; }</style>
     </head>
     <body>
-        <redoc spec-url="openapi.json" required-props-first></redoc>
+        <div id="redoc"></div>
         <script src="https://cdn.jsdelivr.net/npm/redoc@2.5.3/bundles/redoc.standalone.js"></script>
+        <script>
+            Redoc.init(${JSON.stringify(redocDocument).replace(/</g, '\\u003c')}, { requiredPropsFirst: true }, document.getElementById('redoc'))
+        </script>
     </body>
 </html>
 `,

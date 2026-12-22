@@ -13,7 +13,6 @@
     "scripts": {
         "partners": "npm run dev --workspace @slide/api-partners",
         "docs:generate": "npm run docs:generate --workspace @slide/api-partners",
-        "docs:serve": "npm run docs:serve --workspace @slide/api-partners",
         "test:unit": "jest --runInBand",
         "test:int": "jest --config jest.integration.config.mjs --runInBand",
         "test:int:partners": "INTEGRATION_SUITE=partners npm run test:int",

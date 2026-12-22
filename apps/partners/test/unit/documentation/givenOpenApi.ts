@@ -10,13 +10,17 @@ import {
 import { z } from 'zod'
 import { createOpenApiDocument } from '../../../src/documentation/openapi'
 
-export function givenOpenApiRoutes() {
+export function givenOpenApiRoutes(includeAdministration = true) {
     return [
-        ['post', '/admin/partners', 'postAdminPartner', 'adminBearer'],
-        ['get', '/admin/partners', 'getAdminPartners', 'adminBearer'],
-        ['get', '/admin/partners/{partnerId}', 'getAdminPartner', 'adminBearer'],
-        ['patch', '/admin/partners/{partnerId}', 'patchAdminPartner', 'adminBearer'],
-        ['post', '/admin/partners/{partnerId}/key/generate', 'postAdminGeneratePartnerApiKey', 'adminBearer'],
+        ...(includeAdministration
+            ? [
+                  ['post', '/admin/partners', 'postAdminPartner', 'adminBearer'],
+                  ['get', '/admin/partners', 'getAdminPartners', 'adminBearer'],
+                  ['get', '/admin/partners/{partnerId}', 'getAdminPartner', 'adminBearer'],
+                  ['patch', '/admin/partners/{partnerId}', 'patchAdminPartner', 'adminBearer'],
+                  ['post', '/admin/partners/{partnerId}/key/generate', 'postAdminGeneratePartnerApiKey', 'adminBearer'],
+              ]
+            : []),
         ['post', '/apps', 'postPartnerApplication', 'partnerApiKey'],
         ['get', '/apps', 'getPartnerApplications', 'partnerApiKey'],
         ['get', '/apps/{appId}', 'getPartnerApplication', 'partnerApiKey'],
@@ -49,10 +53,32 @@ export function givenOpenApiRoutes() {
         .sort((firstRoute, secondRoute) => firstRoute.operationId.localeCompare(secondRoute.operationId))
 }
 
-export function givenOpenApiOperations() {
-    return Object.entries(createOpenApiDocument().paths).flatMap(([path, methods]) =>
+export function givenOpenApiOperations(document = createOpenApiDocument(undefined, true)) {
+    return Object.entries(document.paths).flatMap(([path, methods]) =>
         Object.entries(methods).map(([method, operation]) => ({ path, method, ...operation })),
     )
+}
+
+export function givenOpenApiOperationRoutes(document = createOpenApiDocument(undefined, true)) {
+    return givenOpenApiOperations(document)
+        .map(({ method, path, operationId, security }) => ({ method, path, operationId, security }))
+        .sort((firstRoute, secondRoute) => firstRoute.operationId.localeCompare(secondRoute.operationId))
+}
+
+export function givenOpenApiPaths(includeAdministration = true) {
+    return [...new Set(givenOpenApiRoutes(includeAdministration).map(({ path }) => path))].sort()
+}
+
+export function givenOpenApiTagNames(includeAdministration = true) {
+    return [
+        ...(includeAdministration ? ['Administration'] : []),
+        'Applications',
+        'Application configuration',
+        'Payments',
+        'Provider notifications',
+        'Users',
+        'Health',
+    ]
 }
 
 export function givenJsonSchema(schema: z.ZodType, io: 'input' | 'output') {

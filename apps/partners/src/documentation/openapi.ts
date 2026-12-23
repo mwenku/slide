@@ -238,19 +238,19 @@ function operation(controller: Function, handler: Function, method: string) {
         ...(handler.name === 'postCollection' || handler.name === 'postPayout'
             ? {
                   description:
-                      'Amounts are positive integer ngwee numbers: 1050 represents ZMW 10.50. Responses and outgoing webhooks use the same integer unit. Monetary strings and fractional values are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
+                      'Amounts are positive kwacha numbers with at most two decimal places: 10.50 means ZMW 10.50. Responses, transactions, and outgoing webhooks also use numeric kwacha values. Monetary strings and fractions smaller than one ngwee are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
               }
             : {}),
         ...(handler.name === 'getUserInfo'
             ? {
                   description:
-                      'Accepts Zambian MTN numbers beginning with 26076 or 26096 and Airtel numbers beginning with 26077 or 26097, with an optional leading +. Other prefixes return 400. Requires configured lookup credentials for the selected operator.',
+                      'Accepts Zambian MTN numbers beginning with 26076 or 26096 and Airtel numbers beginning with 26057, 26077, or 26097, with an optional leading +. Other prefixes return 400. Requires configured lookup credentials for the selected operator.',
               }
             : {}),
         ...(handler.name === 'patchPartnerConfig'
             ? {
                   description:
-                      'Provide at least one field. webhookUrl configures both event destinations; use it separately from collectionWebhookUrl and payoutWebhookUrl. URLs require public HTTPS destinations without credentials or fragments; null clears a URL. Configuring a URL requires a new or stored secret. webhookSecret is write-only. Balances and configured fees are integer ngwee numbers and belong to this application.',
+                      'Provide at least one field. webhookUrl configures both event destinations; use it separately from collectionWebhookUrl and payoutWebhookUrl. URLs require public HTTPS destinations without credentials or fragments; null clears a URL. Configuring a URL requires a new or stored secret. webhookSecret is write-only. Balances and configured fees are kwacha numbers and belong to this application; monetary strings are not returned.',
               }
             : {}),
         responses,
@@ -291,7 +291,7 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', in
         info: {
             title: 'Slide Partners API',
             version: '0.1.0',
-            description: `${includeInternalOperations ? 'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. ' : ''}Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.`,
+            description: `${includeInternalOperations ? 'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. ' : ''}Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All public amounts, balances, and fees are kwacha numbers with at most two decimal places, never monetary strings: 10.50 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.`,
         },
         servers: [{ url: serverUrl }],
         tags: [...new Set(Object.values(controllerTags))]

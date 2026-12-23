@@ -49,8 +49,8 @@ function expectRejectedDelivery(fixture: ReturnType<typeof givenDelivery>) {
 }
 
 describe('PaymentWorker webhook delivery', () => {
-    it.each([1n, BigInt(Number.MAX_SAFE_INTEGER)])(
-        'delivers exact integer ngwee %s without conversion',
+    it.each([1n, 1050n, BigInt(Number.MAX_SAFE_INTEGER) - 1n])(
+        'delivers public kwacha for %s stored ngwee',
         async (amount) => {
             const payment = givenPayment({ status: 'successful', amount, feeAmount: amount })
             const job = givenDeliveryJob({ payload: givenWebhookPayload(payment) })

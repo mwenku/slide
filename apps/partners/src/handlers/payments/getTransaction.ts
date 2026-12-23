@@ -1,6 +1,7 @@
 import type { ApplicationContext, PaymentRepository } from '@slide/core'
 import { NotFoundError, TransactionParams, validateInput } from '@slide/core'
 import { successResponse } from '../../../utils/endpointResponses'
+import { paymentAmounts } from '../../../utils/paymentAmounts'
 import { logger } from '../../logger'
 
 export async function getApplicationTransaction(
@@ -18,5 +19,5 @@ export async function getApplicationTransaction(
         })
         throw new NotFoundError()
     }
-    return successResponse({ transaction })
+    return successResponse({ transaction: paymentAmounts(transaction) })
 }

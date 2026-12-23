@@ -1,11 +1,11 @@
 import { UserInfoResponseSchema } from '../../../zod-schemas'
 
-function givenUserInfoResponse() {
+function givenUserInfoResponse(phoneNumber = '260971234567') {
     return {
         message: 'Ok',
         data: {
             operator: 'airtel',
-            phoneNumber: '260971234567',
+            phoneNumber,
             user: {
                 given_name: 'Example',
                 family_name: 'Customer',
@@ -19,8 +19,8 @@ function givenUserInfoResponse() {
 }
 
 describe('UserInfoResponseSchema', () => {
-    it('preserves the complete Airtel profile', () => {
-        const response = givenUserInfoResponse()
+    it.each(['260571234567', '260971234567'])('preserves the complete Airtel profile for %s', (phoneNumber) => {
+        const response = givenUserInfoResponse(phoneNumber)
 
         expect(UserInfoResponseSchema.parse(response)).toStrictEqual(response)
     })
@@ -35,14 +35,20 @@ describe('UserInfoResponseSchema', () => {
         },
     )
 
-    it.each([{ operator: 'unknown' }, { phoneNumber: '+260971234567' }, { phoneNumber: '260951234567' }])(
-        'rejects invalid lookup identity %j',
-        (fields) => {
-            const response = givenUserInfoResponse()
+    it.each([
+        { operator: 'unknown' },
+        { phoneNumber: '+260571234567' },
+        { phoneNumber: '26057123456' },
+        { phoneNumber: '2605712345678' },
+        { phoneNumber: '26057a234567' },
+        { phoneNumber: '+260971234567' },
+        { phoneNumber: '260751234567' },
+        { phoneNumber: '260951234567' },
+    ])('rejects invalid lookup identity %j', (fields) => {
+        const response = givenUserInfoResponse()
 
-            expect(
-                UserInfoResponseSchema.safeParse({ ...response, data: { ...response.data, ...fields } }).success,
-            ).toBe(false)
-        },
-    )
+        expect(UserInfoResponseSchema.safeParse({ ...response, data: { ...response.data, ...fields } }).success).toBe(
+            false,
+        )
+    })
 })

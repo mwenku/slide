@@ -9,7 +9,11 @@ export async function getUserInfo(
     airtelClient: Pick<AirtelClient, 'getBasicUserInfo'>,
 ) {
     const input = validateInput(UserInfoParams, { phoneNumber })
-    if (input.phoneNumber.startsWith('26077') || input.phoneNumber.startsWith('26097')) {
+    if (
+        input.phoneNumber.startsWith('26057') ||
+        input.phoneNumber.startsWith('26077') ||
+        input.phoneNumber.startsWith('26097')
+    ) {
         const user = await airtelClient.getBasicUserInfo(input.phoneNumber)
         return successResponse({ operator: 'airtel' as const, phoneNumber: input.phoneNumber, user })
     }

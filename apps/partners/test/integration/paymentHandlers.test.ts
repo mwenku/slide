@@ -77,7 +77,12 @@ describe('payment handlers HTTP integration', () => {
             {
                 name: 'zero amount',
                 input: { ...givenPaymentHandlerInput(), amount: 0 },
-                errors: { amount: ['Too small: expected number to be >0'] },
+                errors: {
+                    amount: [
+                        'Too small: expected number to be >0',
+                        'Amount must be representable as a positive whole number of ngwee',
+                    ],
+                },
             },
             {
                 name: 'non-numeric amount',

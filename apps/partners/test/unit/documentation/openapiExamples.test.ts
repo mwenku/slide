@@ -49,13 +49,13 @@ describe('OpenAPI request examples', () => {
         },
         {
             operationId: 'postCollection',
-            changes: { amount: 10.5 },
-            message: 'Invalid input: expected int, received number',
+            changes: { amount: 1.005 },
+            message: 'Amount must be representable as a positive whole number of ngwee',
         },
         {
             operationId: 'postPayout',
-            changes: { amount: 10.5 },
-            message: 'Invalid input: expected int, received number',
+            changes: { amount: 1.005 },
+            message: 'Amount must be representable as a positive whole number of ngwee',
         },
         {
             operationId: 'postCollection',

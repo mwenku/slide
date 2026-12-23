@@ -597,8 +597,8 @@ describe('getPartnerConfig', () => {
             collectionFee: 0,
             payoutFee: 0,
         },
-        { collateral: Number.MAX_SAFE_INTEGER, reservedCollateral: Number.MAX_SAFE_INTEGER },
-    ])('returns the complete safe config and integer ngwee balances for %j', async (changes) => {
+        { collateral: Number.MAX_SAFE_INTEGER / 100, reservedCollateral: Number.MAX_SAFE_INTEGER / 100 },
+    ])('returns the complete safe config and numeric kwacha balances for %j', async (changes) => {
         const repository = givenApplicationRepository()
         const config = givenApplicationConfig(changes)
         repository.getConfig.mockResolvedValueOnce(config)
@@ -666,8 +666,8 @@ describe('patchPartnerConfig', () => {
         const config = givenApplicationConfig({
             collectionWebhookUrl: null,
             payoutWebhookUrl: null,
-            collateral: Number.MAX_SAFE_INTEGER,
-            reservedCollateral: Number.MAX_SAFE_INTEGER,
+            collateral: Number.MAX_SAFE_INTEGER / 100,
+            reservedCollateral: Number.MAX_SAFE_INTEGER / 100,
         })
         repository.updateWebhookConfiguration.mockResolvedValueOnce(config)
 

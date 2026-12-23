@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { kwachaToNgwee } from './utils/money'
 
 export const createPartnerSchema = z
     .object({
@@ -113,7 +114,13 @@ export const PatchPartnerApplicationWebhookConfigurationRequest = z
 
 export const createPaymentSchema = z
     .object({
-        amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        amount: z
+            .number()
+            .positive()
+            .max(Number.MAX_SAFE_INTEGER / 100)
+            .refine((amount) => kwachaToNgwee(amount) !== undefined, {
+                message: 'Amount must be representable as a positive whole number of ngwee',
+            }),
         currency: z.literal('ZMW'),
         reference: z.string().trim().min(1).max(100),
         phoneNumber: z
@@ -193,7 +200,13 @@ const partnerApplicationSchema = partnerSchema.omit({ email: true }).extend({
     partnerId: AdminPartnerParams.shape.partnerId,
 })
 
-const moneySchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+const moneySchema = z
+    .number()
+    .nonnegative()
+    .max(Number.MAX_SAFE_INTEGER / 100)
+    .refine((amount) => amount === 0 || kwachaToNgwee(amount) !== undefined, {
+        message: 'Amount must be representable as a whole number of ngwee',
+    })
 const partnerApplicationConfigSchema = partnerApplicationSchema.extend({
     collectionWebhookUrl: PatchPartnerApplicationWebhookConfigurationRequest.shape.collectionWebhookUrl.unwrap(),
     payoutWebhookUrl: PatchPartnerApplicationWebhookConfigurationRequest.shape.payoutWebhookUrl.unwrap(),
@@ -470,7 +483,7 @@ export const UserInfoSchema = MtnBasicUserInfoSchema.extend({
 })
 export const UserInfoResponseSchema = responseSchema({
     operator: z.enum(['mtn', 'airtel']),
-    phoneNumber: z.string().regex(/^260(?:76|96|77|97)\d{7}$/),
+    phoneNumber: z.string().regex(/^260(?:76|96|57|77|97)\d{7}$/),
     user: UserInfoSchema,
 })
 export const MtnAccountHolderSchema = z.object({ partyIdType: z.string(), partyId: z.string() }).strict()

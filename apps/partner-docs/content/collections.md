@@ -8,7 +8,7 @@ Complete [Getting started](./getting-started.md) and [configure webhooks](./webh
 
 Collection requests require:
 
-- `amount`: a positive integer number of ngwee. Send `1050` for K10.50; a fractional amount such as `10.50` is invalid.
+- `amount`: a positive kwacha number with at most two decimal places. Both `10` and `10.50` are valid; `10.501` is invalid.
 - `currency`: `ZMW`.
 - `reference`: your business reference, 1–100 characters after surrounding whitespace is removed.
 - `phoneNumber`: `+260` followed by nine digits.
@@ -27,7 +27,7 @@ curl --request POST "$SLIDE_BASE_URL/collections" \
   --header "Content-Type: application/json" \
   --header "Idempotency-Key: collection_order_1001" \
   --data '{
-    "amount": 1050,
+    "amount": 10.50,
     "currency": "ZMW",
     "reference": "order_1001",
     "phoneNumber": "+260961234567",
@@ -35,7 +35,7 @@ curl --request POST "$SLIDE_BASE_URL/collections" \
   }'
 ```
 
-This requests **1050 ngwee (K10.50)**. There are 100 ngwee in 1 kwacha. Keep the amount as a JSON number and the currency as the separate string `"ZMW"`; do not send `"1050"` or `"ZMW 1050"` as the amount. An illustrative HTTP `200` response is:
+This requests **10.50 kwacha (K10.50)**. Keep the amount as a JSON number and the currency as the separate string `"ZMW"`; do not send `"10.50"` or `"ZMW 10.50"` as the amount. An illustrative HTTP `200` response is:
 
 ```json title="Collection created"
 {
@@ -47,7 +47,7 @@ This requests **1050 ngwee (K10.50)**. There are 100 ngwee in 1 kwacha. Keep the
             "applicationId": "20000000-0000-4000-8000-000000000001",
             "type": "collection",
             "status": "created",
-            "amount": 1050,
+            "amount": 10.5,
             "feeAmount": 0,
             "feeApplied": false,
             "currency": "ZMW",
@@ -63,7 +63,7 @@ This requests **1050 ngwee (K10.50)**. There are 100 ngwee in 1 kwacha. Keep the
 }
 ```
 
-Save `data.collection.id` with your reference and idempotency key. `amount` and `feeAmount` are integer ngwee as JSON numbers. `sandbox` identifies whether the payment belongs to the sandbox environment.
+Save `data.collection.id` with your reference and idempotency key. `amount` and `feeAmount` are kwacha as JSON numbers with at most two decimal places. `sandbox` identifies whether the payment belongs to the sandbox environment.
 
 HTTP `200` means the API returned a payment record. It can also return an existing collection when you repeat an idempotent request. Confirm payment using `data.collection.status`.
 
@@ -84,7 +84,7 @@ Read `data.collection.status`:
 - `failed`: the collection failed and provides no funding.
 - `created`, `pending`, or `unknown`: the outcome remains unresolved and provides no funding yet.
 
-`feeAmount` is the collection fee in integer ngwee, fixed when this payment was created. `feeApplied` becomes `true` only when the collection succeeds, including when the fee is zero.
+`feeAmount` is the collection fee in kwacha, fixed when this payment was created. `feeApplied` becomes `true` only when the collection succeeds, including when the fee is zero.
 
 A timeout or missing webhook does not establish failure. Retrieve the original collection before considering a replacement. If you did not receive its ID, retry with the original idempotency key and unchanged instructions. See [Payment statuses](./payment-statuses.md) and [Idempotency](./idempotency.md).
 

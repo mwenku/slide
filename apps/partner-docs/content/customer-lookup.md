@@ -15,7 +15,7 @@ set +a
 Provide `260` followed by nine digits, with an optional leading `+`. Do not include spaces or punctuation.
 
 - MTN numbers begin with `26076` or `26096`.
-- Airtel numbers begin with `26077` or `26097`.
+- Airtel numbers begin with `26057`, `26077`, or `26097`.
 
 Slide selects the operator from the prefix. Unsupported prefixes are rejected. The response returns the normalized phone number without a leading `+`.
 
@@ -45,7 +45,7 @@ curl "$SLIDE_BASE_URL/users/260961234567" \
 For an Airtel number, the request can include the leading `+`:
 
 ```bash title="Look up an Airtel customer"
-curl "$SLIDE_BASE_URL/users/+260971234567" \
+curl "$SLIDE_BASE_URL/users/+260571234567" \
   --header "X-Api-Key: $SLIDE_APPLICATION_API_KEY"
 ```
 
@@ -54,7 +54,7 @@ curl "$SLIDE_BASE_URL/users/+260971234567" \
     "message": "Ok",
     "data": {
         "operator": "airtel",
-        "phoneNumber": "260971234567",
+        "phoneNumber": "260571234567",
         "user": {
             "given_name": "Noah",
             "family_name": "Banda",

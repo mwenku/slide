@@ -43,11 +43,15 @@ export function givenResponseRecords() {
         configuration: { ...configuration, createdAt: configuration.createdAt.toISOString() },
         payment: {
             ...payment,
+            amount: payment.amount / 100,
+            feeAmount: payment.feeAmount / 100,
             createdAt: payment.createdAt.toISOString(),
             updatedAt: payment.updatedAt.toISOString(),
         },
         transaction: {
             ...transaction,
+            amount: transaction.amount / 100,
+            feeAmount: transaction.feeAmount / 100,
             createdAt: transaction.createdAt.toISOString(),
         },
         apiKey: `slide_sk_${'a'.repeat(64)}`,

@@ -69,12 +69,12 @@ describe('createOpenApiDocument', () => {
         {
             includeInternalOperations: false,
             description:
-                'Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
+                'Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All public amounts, balances, and fees are kwacha numbers with at most two decimal places, never monetary strings: 10.50 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
         },
         {
             includeInternalOperations: true,
             description:
-                'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
+                'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All public amounts, balances, and fees are kwacha numbers with at most two decimal places, never monetary strings: 10.50 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
         },
     ])(
         'documents the exact information for internal option $includeInternalOperations',
@@ -101,7 +101,7 @@ describe('createOpenApiDocument', () => {
 
     it.each(['/collections', '/payouts'])('explains the partner payment contract for %s', (path) => {
         expect(createOpenApiDocument().paths[path].post.description).toBe(
-            'Amounts are positive integer ngwee numbers: 1050 represents ZMW 10.50. Responses and outgoing webhooks use the same integer unit. Monetary strings and fractional values are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
+            'Amounts are positive kwacha numbers with at most two decimal places: 10.50 means ZMW 10.50. Responses, transactions, and outgoing webhooks also use numeric kwacha values. Monetary strings and fractions smaller than one ngwee are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
         )
     })
 

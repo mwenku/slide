@@ -3,7 +3,7 @@ import { getUserInfo } from '../../../src/handlers/users/getUserInfo'
 import { expectUserInfoError, givenMtnBasicUserInfo, givenUserInfoClient } from './givenUserInfo'
 
 describe('getUserInfo', () => {
-    it.each(['260771234567', '+260771234567', '260971234567', '+260971234567'])(
+    it.each(['260571234567', '+260571234567', '260771234567', '+260771234567', '260971234567', '+260971234567'])(
         'routes %s to Airtel without calling MTN',
         async (phoneNumber) => {
             const client = givenUserInfoClient()
@@ -20,17 +20,22 @@ describe('getUserInfo', () => {
         },
     )
 
-    it.each([new NotFoundError(), new ServiceUnavailableError('airtel user information request failed')])(
-        'preserves Airtel failure %p without falling back to MTN',
-        async (error) => {
+    it.each([
+        { phoneNumber: '+260571234567', error: new NotFoundError() },
+        { phoneNumber: '+260571234567', error: new ServiceUnavailableError('airtel user information request failed') },
+        { phoneNumber: '+260971234567', error: new NotFoundError() },
+        { phoneNumber: '+260971234567', error: new ServiceUnavailableError('airtel user information request failed') },
+    ])(
+        'preserves Airtel failure $error for $phoneNumber without falling back to MTN',
+        async ({ phoneNumber, error }) => {
             const client = givenUserInfoClient()
             const airtelClient = givenUserInfoClient()
             airtelClient.getBasicUserInfo.mockRejectedValueOnce(error)
 
-            await expect(getUserInfo('+260971234567', client, airtelClient)).rejects.toBe(error)
+            await expect(getUserInfo(phoneNumber, client, airtelClient)).rejects.toBe(error)
 
             expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
-            expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([['260971234567']])
+            expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([[phoneNumber.replace(/^\+/, '')]])
         },
     )
     it.each([
@@ -85,21 +90,32 @@ describe('getUserInfo', () => {
         },
     )
 
-    it.each(['', '0961234567', '261961234567', '26096123456', '2609612345678', '++260961234567', '26096a234567'])(
-        'rejects malformed number %p without calling MTN',
-        async (phoneNumber) => {
-            const client = givenUserInfoClient()
-            const airtelClient = givenUserInfoClient()
+    it.each([
+        '',
+        '0961234567',
+        '261961234567',
+        '26057123456',
+        '+26057123456',
+        '2605712345678',
+        '+2605712345678',
+        '26057a234567',
+        '+26057a234567',
+        '26096123456',
+        '2609612345678',
+        '++260961234567',
+        '26096a234567',
+    ])('rejects malformed number %p without calling MTN', async (phoneNumber) => {
+        const client = givenUserInfoClient()
+        const airtelClient = givenUserInfoClient()
 
-            await expectUserInfoError(
-                getUserInfo(phoneNumber, client, airtelClient),
-                new ValidationError({ phoneNumber: ['Invalid string: must match pattern /^\\+?260\\d{9}$/'] }),
-            )
+        await expectUserInfoError(
+            getUserInfo(phoneNumber, client, airtelClient),
+            new ValidationError({ phoneNumber: ['Invalid string: must match pattern /^\\+?260\\d{9}$/'] }),
+        )
 
-            expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([])
-            expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
-        },
-    )
+        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([])
+        expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
+    })
 
     it.each(['260961234567\n', '+260761234567\r'])(
         'rejects a trailing line ending in %p without calling MTN',

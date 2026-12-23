@@ -109,7 +109,7 @@ curl "$SLIDE_BASE_URL/partner/config" \
 }
 ```
 
-`webhookSecretConfigured` confirms that a signing secret is stored; this response never reveals it. Balances and fees belong to this application and are integer ngwee as JSON numbers. `collateral` is available funding and already excludes `reservedCollateral`, which is held for unresolved payouts. Use the values returned for your application when checking its current balance and fees.
+`webhookSecretConfigured` confirms that a signing secret is stored; this response never reveals it. Balances and fees belong to this application and are kwacha as JSON numbers with at most two decimal places. `collateral` is available funding and already excludes `reservedCollateral`, which is held for unresolved payouts. Use the values returned for your application when checking its current balance and fees.
 
 ## Continue your integration
 
@@ -119,4 +119,4 @@ curl "$SLIDE_BASE_URL/partner/config" \
 4. Read [Funding and balances](./funding-and-balances.md), then [create a payout](./payouts.md) to send money to a recipient.
 5. Implement [idempotency](./idempotency.md), [payment status handling](./payment-statuses.md), and [error recovery](./errors.md).
 
-All API money values are integer ngwee as JSON numbers. There are 100 ngwee in 1 kwacha: `"amount": 1050` means K10.50. Fractional amounts such as `10.50` and monetary strings such as `"ZMW 1050"` are invalid input. Send the amount and currency separately as `"amount": 1050` and `"currency": "ZMW"`. Use [Applications](./applications.md) to manage applications and keys, and the [API reference](./api-reference.md) for endpoint schemas.
+All API money values are kwacha as JSON numbers with at most two decimal places. Both `10` and `10.50` are valid amounts; `"amount": 10.50` means K10.50. Values such as `10.501` and monetary strings such as `"10.50"` or `"ZMW 10.50"` are invalid input. Send the amount and currency separately as `"amount": 10.50` and `"currency": "ZMW"`. Use [Applications](./applications.md) to manage applications and keys, and the [API reference](./api-reference.md) for endpoint schemas.

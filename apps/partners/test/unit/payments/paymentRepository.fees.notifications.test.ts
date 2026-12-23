@@ -117,7 +117,7 @@ describe.each(['collection', 'payout'] as const)('PrismaPaymentRepository %s fee
 })
 
 describe('PrismaPaymentRepository fee ownership and reservation guards', () => {
-    it('keeps returned money and webhook principal and fee in integer ngwee', async () => {
+    it('keeps returned money in ngwee and serializes webhook principal and fee in kwacha', async () => {
         const payment = givenStoredPayment({ feeAmount: 125n })
         const { repository, transaction } = givenNotificationRepository(payment)
         transaction.payment.update.mockResolvedValueOnce({
@@ -149,6 +149,8 @@ describe('PrismaPaymentRepository fee ownership and reservation guards', () => {
                                     feeAmount: 125,
                                     providerReference: 'provider-123',
                                 }),
+                                amount: 12.5,
+                                feeAmount: 1.25,
                                 createdAt: '2026-12-21T00:00:00.000Z',
                                 updatedAt: '2026-12-21T00:00:00.000Z',
                             },

@@ -60,29 +60,33 @@ describe.each(givenResponseCases())('$name', ({ schema, response }) => {
         if (!moneyFields.includes(field)) {
             continue
         }
-        const validAmounts =
-            field === 'amount' ? [1, 1050, Number.MAX_SAFE_INTEGER] : [0, 1, 1050, Number.MAX_SAFE_INTEGER]
+        const validAmounts = [0.01, 1, 1.5, 2.55, 10.5, Number.MAX_SAFE_INTEGER / 100]
         const invalidAmounts = [
             '1050',
             '10.50',
             -1,
-            0.01,
-            1.5,
-            Number.MAX_SAFE_INTEGER + 1,
+            0.001,
+            1.005,
+            0.1 + 0.2,
+            Number.MAX_SAFE_INTEGER / 100 + 1,
+            Number.MAX_SAFE_INTEGER,
             Infinity,
             -Infinity,
             NaN,
             null,
         ]
 
-        it.each(validAmounts)(`preserves integer ngwee ${name}: %p`, (amount) => {
-            const changedResponse = givenChangedResponse(response, path, amount)
+        it.each(field === 'amount' ? validAmounts : [0, ...validAmounts])(
+            `preserves numeric kwacha ${name}: %p`,
+            (amount) => {
+                const changedResponse = givenChangedResponse(response, path, amount)
 
-            expect(schema.parse(changedResponse)).toStrictEqual(changedResponse)
-        })
+                expect(schema.parse(changedResponse)).toStrictEqual(changedResponse)
+            },
+        )
 
         it.each(field === 'amount' ? [0, ...invalidAmounts] : invalidAmounts)(
-            `rejects invalid ngwee ${name}: %p`,
+            `rejects invalid kwacha ${name}: %p`,
             (amount) => {
                 expect(schema.safeParse(givenChangedResponse(response, path, amount)).success).toBe(false)
             },

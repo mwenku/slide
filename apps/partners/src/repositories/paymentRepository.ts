@@ -19,7 +19,8 @@ import {
     ServiceUnavailableError,
     createTransactionRecord,
 } from '@slide/core'
-import { moneyNumber } from '../../utils/money'
+import { moneyNumber, ngweeToKwacha } from '../../utils/money'
+import { paymentAmounts } from '../../utils/paymentAmounts'
 import { Database } from '../database'
 import { logger } from '../logger'
 
@@ -104,7 +105,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                         if (typeof feeAmount !== 'bigint') {
                             throw new Error()
                         }
-                        moneyNumber(feeAmount)
+                        ngweeToKwacha(moneyNumber(feeAmount))
                     } catch {
                         throw new ServiceUnavailableError('Application fee configuration is invalid')
                     }
@@ -409,7 +410,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                                     JSON.parse(
                                         JSON.stringify({
                                             type: `${payment.type}.${notification.status}`,
-                                            payment: paymentRecord(updated),
+                                            payment: paymentAmounts(paymentRecord(updated)),
                                         }),
                                     ),
                                 ),

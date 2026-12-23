@@ -10,7 +10,7 @@ import type {
     UpdatePartnerApplicationWebhookConfiguration,
 } from '@slide/core'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@slide/core'
-import { moneyNumber } from '../../utils/money'
+import { moneyNumber, ngweeToKwacha } from '../../utils/money'
 import { encryptWebhookSecret } from '../clients/webhookSecrets'
 import { Database } from '../database'
 import { logger } from '../logger'
@@ -50,10 +50,10 @@ function applicationConfiguration(application: ApplicationConfigurationRecord) {
     return {
         ...configuration,
         webhookSecretConfigured: webhookSecretEncrypted !== null,
-        collateral: moneyNumber(collateral),
-        reservedCollateral: moneyNumber(reservedCollateral),
-        collectionFee: moneyNumber(collectionFee),
-        payoutFee: moneyNumber(payoutFee),
+        collateral: ngweeToKwacha(moneyNumber(collateral)),
+        reservedCollateral: ngweeToKwacha(moneyNumber(reservedCollateral)),
+        collectionFee: ngweeToKwacha(moneyNumber(collectionFee)),
+        payoutFee: ngweeToKwacha(moneyNumber(payoutFee)),
         currency: 'ZMW' as const,
     }
 }

@@ -22,10 +22,10 @@ jest.mock('../../../src/database', () => ({ Database: class {} }))
 
 describe('PrismaPaymentRepository application fee quotation', () => {
     describe.each(['collection', 'payout'] as const)('%s quoted fee validation', (type) => {
-        it.each([0n, 1n, BigInt(Number.MAX_SAFE_INTEGER)])(
-            'accepts a safe integer fee of %p ngwee',
+        it.each([0n, 1n, BigInt(Number.MAX_SAFE_INTEGER) - 1n])(
+            'accepts a fee of %p ngwee that is exactly representable in public kwacha',
             async (feeAmount) => {
-                const input = { ...givenPaymentInput(), amount: Number.MAX_SAFE_INTEGER }
+                const input = { ...givenPaymentInput(), amount: Number.MAX_SAFE_INTEGER - 1 }
                 const { repository, transaction } = givenAcceptedCreation(
                     type,
                     false,
@@ -46,7 +46,7 @@ describe('PrismaPaymentRepository application fee quotation', () => {
             },
         )
 
-        it.each([-1n, BigInt(Number.MAX_SAFE_INTEGER) + 1n, 1.5, undefined, null])(
+        it.each([-1n, BigInt(Number.MAX_SAFE_INTEGER), BigInt(Number.MAX_SAFE_INTEGER) + 1n, 1.5, undefined, null])(
             'rejects an invalid quoted fee %p before any writes',
             async (feeAmount) => {
                 const { repository, database, transaction } = givenPaymentRepository()

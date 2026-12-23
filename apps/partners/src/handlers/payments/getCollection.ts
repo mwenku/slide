@@ -1,6 +1,7 @@
 import type { ApplicationContext, PaymentRepository } from '@slide/core'
 import { NotFoundError, PaymentParams, validateInput } from '@slide/core'
 import { successResponse } from '../../../utils/endpointResponses'
+import { paymentAmounts } from '../../../utils/paymentAmounts'
 import { logger } from '../../logger'
 
 export async function getCollection(context: ApplicationContext, paymentId: unknown, repository: PaymentRepository) {
@@ -15,5 +16,5 @@ export async function getCollection(context: ApplicationContext, paymentId: unkn
         })
         throw new NotFoundError()
     }
-    return successResponse({ collection })
+    return successResponse({ collection: paymentAmounts(collection) })
 }

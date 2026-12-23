@@ -3,7 +3,6 @@ import type { ProviderRequest, ProviderResult } from '../../src/provider'
 import { validateInput } from '../../src/utils/validateInput'
 import { expectPaymentValidationError } from './payments/expectPaymentValidationError'
 import {
-    givenInvalidPaymentAmounts,
     givenInvalidPaymentPhoneNumbers,
     givenPaymentInput,
     paymentCursor,
@@ -16,6 +15,24 @@ function givenProviderRequest(changes: Partial<ProviderRequest> = {}): ProviderR
 
 function givenProviderResult(changes: Partial<ProviderResult> = {}): ProviderResult {
     return { reference: 'provider-reference', status: 'successful', ...changes }
+}
+
+function givenInvalidProviderAmounts() {
+    return [
+        { amount: '2500', errors: ['Invalid input: expected number, received string'] },
+        { amount: 1.5, errors: ['Invalid input: expected int, received number'] },
+        { amount: 1.005, errors: ['Invalid input: expected int, received number'] },
+        { amount: 0.001, errors: ['Invalid input: expected int, received number'] },
+        { amount: 0, errors: ['Too small: expected number to be >0'] },
+        { amount: -1, errors: ['Too small: expected number to be >0'] },
+        {
+            amount: Number.MAX_SAFE_INTEGER + 1,
+            errors: [
+                `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}`,
+                `Too big: expected number to be <=${Number.MAX_SAFE_INTEGER}`,
+            ],
+        },
+    ]
 }
 
 describe('ProviderRequestSchema', () => {
@@ -46,7 +63,7 @@ describe('ProviderRequestSchema', () => {
         expect(request.reference).toBe(' Order 123 ')
     })
 
-    it.each(givenInvalidPaymentAmounts())('rejects invalid amount $amount', ({ amount, errors }) => {
+    it.each(givenInvalidProviderAmounts())('rejects invalid amount $amount', ({ amount, errors }) => {
         expectPaymentValidationError(
             () => validateInput(ProviderRequestSchema, { ...givenProviderRequest(), amount }),
             { amount: errors },

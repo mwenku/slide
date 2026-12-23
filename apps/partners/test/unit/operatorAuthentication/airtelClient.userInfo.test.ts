@@ -16,13 +16,20 @@ function givenUserInfoResponse(data: Record<string, unknown> = {}, status: Recor
     )
 }
 
-it.each(['977123456', '260977123456', '+260977123456'])(
-    'queries a national MSISDN and maps verified returned number %s',
-    async (msisdn) => {
+it.each([
+    { phoneNumber: '260571234567', nationalPhoneNumber: '571234567', returnedPhoneNumber: '571234567' },
+    { phoneNumber: '260571234567', nationalPhoneNumber: '571234567', returnedPhoneNumber: '260571234567' },
+    { phoneNumber: '260571234567', nationalPhoneNumber: '571234567', returnedPhoneNumber: '+260571234567' },
+    { phoneNumber: '260977123456', nationalPhoneNumber: '977123456', returnedPhoneNumber: '977123456' },
+    { phoneNumber: '260977123456', nationalPhoneNumber: '977123456', returnedPhoneNumber: '260977123456' },
+    { phoneNumber: '260977123456', nationalPhoneNumber: '977123456', returnedPhoneNumber: '+260977123456' },
+])(
+    'queries $nationalPhoneNumber and maps verified returned number $returnedPhoneNumber',
+    async ({ phoneNumber, nationalPhoneNumber, returnedPhoneNumber }) => {
         const { client, dependencies } = givenAirtelClient()
         dependencies.fetch.mockResolvedValueOnce(givenOperatorTokenResponse()).mockResolvedValueOnce(
             givenUserInfoResponse({
-                msisdn,
+                msisdn: returnedPhoneNumber,
                 first_name: 'Fixture',
                 last_name: 'Customer',
                 grade: 'fixture-grade',
@@ -32,7 +39,7 @@ it.each(['977123456', '260977123456', '+260977123456'])(
             }),
         )
 
-        await expect(client.getBasicUserInfo('260977123456')).resolves.toStrictEqual({
+        await expect(client.getBasicUserInfo(phoneNumber)).resolves.toStrictEqual({
             given_name: 'Fixture',
             family_name: 'Customer',
             status: 'REGISTERED',
@@ -43,7 +50,7 @@ it.each(['977123456', '260977123456', '+260977123456'])(
         expect(dependencies.fetch.mock.calls).toStrictEqual([
             givenAirtelTokenRequest(),
             [
-                'https://openapiuat.airtel.co.zm/standard/v1/users/977123456',
+                `https://openapiuat.airtel.co.zm/standard/v1/users/${nationalPhoneNumber}`,
                 {
                     method: 'GET',
                     headers: givenAirtelHeaders(),
@@ -82,18 +89,40 @@ it.each([
     await expectOperatorTokenError(client.getBasicUserInfo('260977123456'), 'airtel user information request failed')
 })
 
-it.each(['977123456', '+260977123456', '26097712345', 'invalid'])(
-    'rejects non-normalized input %s before fetching',
-    async (phoneNumber) => {
+it.each(['571000000', '260571000000', '+260571000000'])(
+    'rejects a 57 customer identity mismatch %s',
+    async (returnedPhoneNumber) => {
         const { client, dependencies } = givenAirtelClient()
+        dependencies.fetch
+            .mockResolvedValueOnce(givenOperatorTokenResponse())
+            .mockResolvedValueOnce(givenUserInfoResponse({ msisdn: returnedPhoneNumber }))
 
-        await expectAdminError(
-            client.getBasicUserInfo(phoneNumber),
-            new ValidationError({ _root: ['Invalid string: must match pattern /^260\\d{9}$/'] }),
+        await expectOperatorTokenError(
+            client.getBasicUserInfo('260571234567'),
+            'airtel user information request failed',
         )
-        expect(dependencies.fetch).not.toHaveBeenCalled()
     },
 )
+
+it.each([
+    '571234567',
+    '+260571234567',
+    '26057123456',
+    '2605712345678',
+    '26057a234567',
+    '977123456',
+    '+260977123456',
+    '26097712345',
+    'invalid',
+])('rejects non-normalized input %s before fetching', async (phoneNumber) => {
+    const { client, dependencies } = givenAirtelClient()
+
+    await expectAdminError(
+        client.getBasicUserInfo(phoneNumber),
+        new ValidationError({ _root: ['Invalid string: must match pattern /^260\\d{9}$/'] }),
+    )
+    expect(dependencies.fetch).not.toHaveBeenCalled()
+})
 
 it('preserves a missing Airtel customer response', async () => {
     const { client, dependencies } = givenAirtelClient()

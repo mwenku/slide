@@ -1,6 +1,8 @@
 import type { ApplicationContext, PaymentProviderRegistry, PaymentRepository } from '@slide/core'
 import { ConflictError, createPaymentSchema, digestPaymentRequest, IdempotencyKey, validateInput } from '@slide/core'
 import { successResponse } from '../../../utils/endpointResponses'
+import { kwachaToNgwee } from '../../../utils/money'
+import { paymentAmounts } from '../../../utils/paymentAmounts'
 import { logger } from '../../logger'
 
 export async function postCollection(
@@ -10,7 +12,8 @@ export async function postCollection(
     repository: PaymentRepository,
     providers: PaymentProviderRegistry,
 ) {
-    const input = validateInput(createPaymentSchema, body)
+    const instructions = validateInput(createPaymentSchema, body)
+    const input = { ...instructions, amount: kwachaToNgwee(instructions.amount)! }
     const idempotencyKey = validateInput(IdempotencyKey, idempotencyKeyValue)
     const requestDigest = digestPaymentRequest('collection', input)
     const existing = await repository.findByIdempotency(context.applicationId, 'collection', idempotencyKey)
@@ -32,7 +35,7 @@ export async function postCollection(
             paymentId: existing.payment.id,
             type: 'collection',
         })
-        return successResponse({ collection: existing.payment })
+        return successResponse({ collection: paymentAmounts(existing.payment) })
     }
 
     const provider = providers.get(input.operator, 'collection')
@@ -52,5 +55,5 @@ export async function postCollection(
         requestDigest,
         provider.sandbox,
     )
-    return successResponse({ collection })
+    return successResponse({ collection: paymentAmounts(collection) })
 }

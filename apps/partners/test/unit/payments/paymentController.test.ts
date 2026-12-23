@@ -22,10 +22,12 @@ import {
     givenPaymentHttpCursor,
     givenPaymentHttpDigest,
     givenPaymentHttpInput,
+    givenPaymentHttpInstructions,
     givenPaymentHttpProvider,
     givenPaymentHttpProviders,
     givenPaymentHttpRecord,
     givenPaymentHttpRepository,
+    givenPaymentHttpResponse,
     givenPaymentHttpTransaction,
 } from './givenPaymentHttp'
 
@@ -166,14 +168,14 @@ describe.each([
 
         await expect(
             controller[method](request, { ...input, reference: ' order-123 ' }, 'payment-key-123'),
-        ).resolves.toStrictEqual({ message: 'Ok', data: { [field]: payment } })
+        ).resolves.toStrictEqual({ message: 'Ok', data: { [field]: givenPaymentHttpResponse(payment) } })
         expectPaymentHttpRepositoryCalls(repository, {
             findByIdempotency: [[request.applicationId, type, 'payment-key-123']],
             create: [
                 [
                     { partnerId: request.partnerId, applicationId: request.applicationId },
                     type,
-                    input,
+                    givenPaymentHttpInstructions(input),
                     'payment-key-123',
                     givenPaymentHttpDigest(type),
                     true,
@@ -237,7 +239,7 @@ describe.each([
 
         await expect(
             controller[method](request, { limit: '1', cursor: incoming.encodedCursor }),
-        ).resolves.toStrictEqual({ message: 'Ok', data: { [field]: [payment] } })
+        ).resolves.toStrictEqual({ message: 'Ok', data: { [field]: [givenPaymentHttpResponse(payment)] } })
         expectPaymentHttpRepositoryCalls(repository, { list: [[request.applicationId, type, 2, incoming.cursor]] })
         expect(providers.get.mock.calls).toStrictEqual([])
     })
@@ -275,7 +277,7 @@ describe.each([
 
         await expect(controller[method](request, payment.id)).resolves.toStrictEqual({
             message: 'Ok',
-            data: { [field]: payment },
+            data: { [field]: givenPaymentHttpResponse(payment) },
         })
         expectPaymentHttpRepositoryCalls(repository, { get: [[request.applicationId, type, payment.id]] })
         expect(providers.get.mock.calls).toStrictEqual([])
@@ -312,7 +314,7 @@ describe('PaymentController transactions', () => {
 
         await expect(
             controller.getTransactions(request, { limit: '1', cursor: incoming.encodedCursor }),
-        ).resolves.toStrictEqual({ message: 'Ok', data: { transactions: [transaction] } })
+        ).resolves.toStrictEqual({ message: 'Ok', data: { transactions: [givenPaymentHttpResponse(transaction)] } })
         expectPaymentHttpRepositoryCalls(repository, {
             listTransactions: [[request.applicationId, 2, incoming.cursor]],
         })
@@ -347,7 +349,7 @@ describe('PaymentController transactions', () => {
 
         await expect(controller.getTransaction(request, transaction.id)).resolves.toStrictEqual({
             message: 'Ok',
-            data: { transaction: transaction },
+            data: { transaction: givenPaymentHttpResponse(transaction) },
         })
         expectPaymentHttpRepositoryCalls(repository, { getTransaction: [[request.applicationId, transaction.id]] })
         expect(providers.get.mock.calls).toStrictEqual([])

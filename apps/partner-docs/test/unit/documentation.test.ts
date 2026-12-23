@@ -68,7 +68,7 @@ describe('documentation settings', () => {
 describe('prepareGuide', () => {
     it('preserves guide content and replaces every known placeholder', () => {
         expect(prepareGuide(givenGuide(), getDocumentationSettings())).toBe(
-            '---\nid: getting-started\nslug: /\ntitle: "Getting started"\n---\n\n# Getting started\n\nContact your Slide team.\n\n```dotenv\nSLIDE_BASE_URL="https://slideapi-partners-staging.up.railway.app/v1"\n```\n\nAmounts use integer ngwee. Contact your Slide team.\n',
+            '---\nid: getting-started\nslug: /\ntitle: "Getting started"\n---\n\n# Getting started\n\nContact your Slide team.\n\n```dotenv\nSLIDE_BASE_URL="https://slideapi-partners-staging.up.railway.app/v1"\n```\n\nAmounts use numeric kwacha. Contact your Slide team.\n',
         )
     })
 

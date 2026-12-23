@@ -172,6 +172,8 @@ async function expectPaymentActivity(payment: PaymentRecord, actions: string[]) 
 function paymentResponse(payment: PaymentRecord) {
     return {
         ...payment,
+        amount: payment.amount / 100,
+        feeAmount: payment.feeAmount / 100,
         createdAt: payment.createdAt.toISOString(),
         updatedAt: payment.updatedAt.toISOString(),
     }
@@ -392,7 +394,12 @@ describe('payments with PostgreSQL', () => {
             ),
         ).resolves.toStrictEqual(payment)
         await expectHttp(
-            fixture.request('POST', '/payouts', input, { ...headers, 'idempotency-key': idempotencyKey }),
+            fixture.request(
+                'POST',
+                '/payouts',
+                { ...input, amount: input.amount / 100 },
+                { ...headers, 'idempotency-key': idempotencyKey },
+            ),
             200,
             { message: 'Ok', data: { payout: paymentResponse(payment) } },
         )
@@ -420,7 +427,12 @@ describe('payments with PostgreSQL', () => {
             new ConflictError('Idempotency key is already used for different payment instructions'),
         )
         await expectHttp(
-            fixture.request('POST', '/payouts', input, { ...headers, 'idempotency-key': idempotencyKey }),
+            fixture.request(
+                'POST',
+                '/payouts',
+                { ...input, amount: input.amount / 100 },
+                { ...headers, 'idempotency-key': idempotencyKey },
+            ),
             409,
             { message: 'Idempotency key is already used for different payment instructions' },
         )
@@ -542,7 +554,7 @@ describe('payments with PostgreSQL', () => {
             const payment = await givenPayment(
                 account.context,
                 type,
-                givenPaymentInput({ amount: type === 'collection' ? Number.MAX_SAFE_INTEGER : 1250 }),
+                givenPaymentInput({ amount: type === 'collection' ? Number.MAX_SAFE_INTEGER - 1 : 1250 }),
             )
             const otherPayment = await givenPayment(
                 otherContext,
@@ -559,8 +571,8 @@ describe('payments with PostgreSQL', () => {
             }
             const transactionResponses = transactions.map((transaction) => ({
                 ...transaction,
-                amount: Number(transaction.amount),
-                feeAmount: Number(transaction.feeAmount),
+                amount: Number(transaction.amount) / 100,
+                feeAmount: Number(transaction.feeAmount) / 100,
                 createdAt: transaction.createdAt.toISOString(),
             }))
 
@@ -602,8 +614,8 @@ describe('payments with PostgreSQL', () => {
                     data: {
                         transaction: {
                             ...transaction,
-                            amount: payment.amount,
-                            feeAmount: payment.feeAmount,
+                            amount: payment.amount / 100,
+                            feeAmount: payment.feeAmount / 100,
                             createdAt: transaction.createdAt.toISOString(),
                         },
                     },

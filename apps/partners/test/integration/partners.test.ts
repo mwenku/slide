@@ -896,11 +896,11 @@ describe('partners HTTP integration', () => {
     it('returns exact balances for each authenticated application and rejects an application override', async () => {
         const owner = await givenPartnerWithApplication(fixture)
         const other = await givenPartnerWithApplication(fixture)
-        const collateral = Number.MAX_SAFE_INTEGER
-        const reservedCollateral = 1234
+        const collateral = (Number.MAX_SAFE_INTEGER - 1) / 100
+        const reservedCollateral = 12.34
         await fixture.database.application.update({
             where: { id: owner.application.id },
-            data: { collateral: BigInt(collateral), reservedCollateral: 1234n },
+            data: { collateral: BigInt(Number.MAX_SAFE_INTEGER) - 1n, reservedCollateral: 1234n },
         })
         const records = await givenStoredRecords(fixture)
 

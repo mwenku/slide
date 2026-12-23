@@ -101,16 +101,27 @@ export function givenProviderNotification(input: Partial<ProviderNotification> =
 export function givenInvalidPaymentAmounts() {
     return [
         { amount: '2500', errors: ['Invalid input: expected number, received string'] },
-        { amount: 1.5, errors: ['Invalid input: expected int, received number'] },
-        { amount: 1.005, errors: ['Invalid input: expected int, received number'] },
-        { amount: 0.001, errors: ['Invalid input: expected int, received number'] },
-        { amount: 0, errors: ['Too small: expected number to be >0'] },
-        { amount: -1, errors: ['Too small: expected number to be >0'] },
+        { amount: 1.005, errors: ['Amount must be representable as a positive whole number of ngwee'] },
+        { amount: 0.001, errors: ['Amount must be representable as a positive whole number of ngwee'] },
         {
-            amount: Number.MAX_SAFE_INTEGER + 1,
+            amount: 0,
             errors: [
-                `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}`,
-                `Too big: expected number to be <=${Number.MAX_SAFE_INTEGER}`,
+                'Too small: expected number to be >0',
+                'Amount must be representable as a positive whole number of ngwee',
+            ],
+        },
+        {
+            amount: -1,
+            errors: [
+                'Too small: expected number to be >0',
+                'Amount must be representable as a positive whole number of ngwee',
+            ],
+        },
+        {
+            amount: Number.MAX_SAFE_INTEGER / 100 + 1,
+            errors: [
+                `Too big: expected number to be <=${Number.MAX_SAFE_INTEGER / 100}`,
+                'Amount must be representable as a positive whole number of ngwee',
             ],
         },
     ]

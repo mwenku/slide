@@ -38,7 +38,7 @@ For example, save this original collection request as `collection.json` before s
 
 ```json title="collection.json"
 {
-    "amount": 1050,
+    "amount": 10.5,
     "currency": "ZMW",
     "reference": "order_1001",
     "phoneNumber": "+260961234567",

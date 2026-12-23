@@ -63,7 +63,7 @@ function givenStoredConfiguration(changes = {}) {
 function givenConfigurationRecord(changes = {}) {
     return {
         ...givenStoredConfiguration(),
-        collateral: 1050n,
+        collateral: 1250n,
         reservedCollateral: 123n,
         collectionFee: 25n,
         payoutFee: 50n,
@@ -77,10 +77,10 @@ function givenPublicConfiguration(changes = {}) {
         collectionWebhookUrl: null,
         payoutWebhookUrl: null,
         webhookSecretConfigured: false,
-        collateral: 1050,
-        reservedCollateral: 123,
-        collectionFee: 25,
-        payoutFee: 50,
+        collateral: 12.5,
+        reservedCollateral: 1.23,
+        collectionFee: 0.25,
+        payoutFee: 0.5,
         currency: 'ZMW',
         ...changes,
     }
@@ -265,7 +265,7 @@ describe('PrismaPartnerApplicationRepository reads', () => {
     })
 
     it.each([null, 'encrypted-secret'])(
-        'returns secret presence and integer ngwee balances for secret %p',
+        'returns secret presence and numeric kwacha balances for secret %p',
         async (webhookSecretEncrypted) => {
             const { repository, database } = givenRepository()
             database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord({ webhookSecretEncrypted }))
@@ -308,7 +308,7 @@ describe('PrismaPartnerApplicationRepository reads', () => {
                 collateral: 0n,
                 reservedCollateral: 0n,
                 collectionFee: 0n,
-                payoutFee: BigInt(Number.MAX_SAFE_INTEGER),
+                payoutFee: BigInt(Number.MAX_SAFE_INTEGER - 1),
             }),
         )
 
@@ -319,7 +319,7 @@ describe('PrismaPartnerApplicationRepository reads', () => {
                 collateral: 0,
                 reservedCollateral: 0,
                 collectionFee: 0,
-                payoutFee: Number.MAX_SAFE_INTEGER,
+                payoutFee: Number.MAX_SAFE_INTEGER / 100,
             }),
         )
         expect(database.application.findFirst.mock.calls).toStrictEqual([
@@ -338,13 +338,19 @@ describe('PrismaPartnerApplicationRepository reads', () => {
         ])
     })
 
-    describe.each(configurationMoneyFields)('%s integer ngwee', (field) => {
-        it.each([0n, 1n, 1050n, BigInt(Number.MAX_SAFE_INTEGER)])('returns the exact value %p', async (amount) => {
+    describe.each(configurationMoneyFields)('%s numeric kwacha', (field) => {
+        it.each([
+            { amount: 0n, expected: 0 },
+            { amount: 1n, expected: 0.01 },
+            { amount: 255n, expected: 2.55 },
+            { amount: 1250n, expected: 12.5 },
+            { amount: BigInt(Number.MAX_SAFE_INTEGER - 1), expected: Number.MAX_SAFE_INTEGER / 100 },
+        ])('returns $expected kwacha for $amount ngwee', async ({ amount, expected }) => {
             const { repository, database } = givenRepository()
             database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord({ [field]: amount }))
 
             await expect(repository.getConfig(context)).resolves.toStrictEqual(
-                givenPublicConfiguration({ [field]: Number(amount) }),
+                givenPublicConfiguration({ [field]: expected }),
             )
         })
 
@@ -354,6 +360,17 @@ describe('PrismaPartnerApplicationRepository reads', () => {
 
             await expect(repository.getConfig(context)).rejects.toThrow(
                 new Error('Money amount must be nonnegative safe integer ngwee'),
+            )
+        })
+
+        it('rejects ngwee that cannot be represented exactly as numeric kwacha', async () => {
+            const { repository, database } = givenRepository()
+            database.application.findFirst.mockResolvedValueOnce(
+                givenConfigurationRecord({ [field]: BigInt(Number.MAX_SAFE_INTEGER) }),
+            )
+
+            await expect(repository.getConfig(context)).rejects.toThrow(
+                new Error('Money amount cannot be represented exactly'),
             )
         })
     })
@@ -562,13 +579,24 @@ describe('PrismaPartnerApplicationRepository.update', () => {
 })
 
 describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => {
-    describe.each(configurationMoneyFields)('%s integer ngwee', (field) => {
+    describe.each(configurationMoneyFields)('%s numeric kwacha', (field) => {
         it.each([-1n, BigInt(Number.MAX_SAFE_INTEGER) + 1n])('rejects invalid stored value %p', async (amount) => {
             const { repository, transaction } = givenOwnedApplication()
             transaction.application.update.mockResolvedValueOnce(givenConfigurationRecord({ [field]: amount }))
 
             await expect(repository.updateWebhookConfiguration(context, { webhookUrl: null })).rejects.toThrow(
                 new Error('Money amount must be nonnegative safe integer ngwee'),
+            )
+        })
+
+        it('rejects stored ngwee that cannot be represented exactly as numeric kwacha', async () => {
+            const { repository, transaction } = givenOwnedApplication()
+            transaction.application.update.mockResolvedValueOnce(
+                givenConfigurationRecord({ [field]: BigInt(Number.MAX_SAFE_INTEGER) }),
+            )
+
+            await expect(repository.updateWebhookConfiguration(context, { webhookUrl: null })).rejects.toThrow(
+                new Error('Money amount cannot be represented exactly'),
             )
         })
     })

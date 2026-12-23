@@ -21,7 +21,7 @@ export function givenPaymentHttpContext(changes: Partial<ApplicationContext> = {
 
 export function givenPaymentHttpInput(changes: Partial<PaymentInput> = {}): PaymentInput {
     return {
-        amount: 1500,
+        amount: 15,
         currency: 'ZMW',
         reference: 'order-123',
         phoneNumber: '+260977123456',
@@ -34,6 +34,7 @@ export function givenPaymentHttpRecord(changes: Partial<PaymentRecord> = {}): Pa
     return {
         ...givenPaymentHttpContext(),
         ...givenPaymentHttpInput(),
+        amount: 1500,
         id: '00000000-0000-4000-8000-000000000003',
         type: 'collection',
         status: 'created',
@@ -77,11 +78,17 @@ export function givenPaymentHttpNotification(changes: Partial<ProviderNotificati
     }
 }
 
-export function givenPaymentHttpDigest(type: PaymentType, input = givenPaymentHttpInput()) {
+export function givenPaymentHttpInstructions(input = givenPaymentHttpInput(), amount = 1500) {
+    return { ...input, amount }
+}
+
+export function givenPaymentHttpResponse<Record extends { amount: number; feeAmount: number }>(record: Record) {
+    return { ...record, amount: record.amount / 100, feeAmount: record.feeAmount / 100 }
+}
+
+export function givenPaymentHttpDigest(type: PaymentType, input = givenPaymentHttpInput(), amount = 1500) {
     return createHash('sha256')
-        .update(
-            JSON.stringify([type, input.amount, input.currency, input.reference, input.phoneNumber, input.operator]),
-        )
+        .update(JSON.stringify([type, amount, input.currency, input.reference, input.phoneNumber, input.operator]))
         .digest('hex')
 }
 

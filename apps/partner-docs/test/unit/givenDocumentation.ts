@@ -88,5 +88,5 @@ export function givenPrivateDocument(location: string) {
 }
 
 export function givenGuide() {
-    return '# Getting started\n\nContact [ONBOARDING_CONTACT].\n\n```dotenv\nSLIDE_BASE_URL="[API_BASE_URL]"\n```\n\nAmounts use integer ngwee. Contact [ONBOARDING_CONTACT].\n'
+    return '# Getting started\n\nContact [ONBOARDING_CONTACT].\n\n```dotenv\nSLIDE_BASE_URL="[API_BASE_URL]"\n```\n\nAmounts use numeric kwacha. Contact [ONBOARDING_CONTACT].\n'
 }

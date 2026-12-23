@@ -36,7 +36,7 @@ Set these values in the documentation process environment:
 - `DOCS_API_URL`: optional OpenAPI server override, including `/v1`. Defaults to the sandbox API at `https://slideapi-partners-staging.up.railway.app/v1`, independently of the documentation site's origin.
 - `DOCS_ONBOARDING_CONTACT`: the partner onboarding contact, default `your Slide team`.
 
-Guide examples use the sandbox API URL. Production API URLs are emailed directly to partners and are not published in the guides. The generator can replace `[API_BASE_URL]` in additional content and fills `[ONBOARDING_CONTACT]` when prepared. All monetary examples use integer ngwee as JSON numbers, including amounts, balances, and fees: 100 ngwee equals 1 kwacha, so `amount: 1050` means K10.50. Keep `currency: "ZMW"` separate from the amount. The partner site excludes administrative and operator callback operations.
+Guide examples use the sandbox API URL. Production API URLs are emailed directly to partners and are not published in the guides. The generator can replace `[API_BASE_URL]` in additional content and fills `[ONBOARDING_CONTACT]` when prepared. All public monetary examples use kwacha as JSON numbers with at most two decimal places, including amounts, balances, and fees. Keep `currency: "ZMW"` separate from the amount. Internally, 10.50 kwacha is stored as 1050 integer ngwee in the database; keep that storage detail out of the partner guides. The partner site excludes administrative and operator callback operations.
 
 ## Export OpenAPI and the internal reference
 

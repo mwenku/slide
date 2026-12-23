@@ -10,13 +10,13 @@ Read `GET /partner/config` and check `data.config.collateral`, as described in [
 
 A successful [collection](./collections.md) funds only the application that received it. A balance response is a snapshot: another payout can reserve funds before your next request arrives.
 
-Payouts require the same body fields as collections: a positive integer ngwee `amount`, `currency: "ZMW"`, your `reference`, a `+260` phone number, and an available `mtn` or `airtel` operator. Send `525` for K5.25; fractional amounts and monetary strings are invalid. Send only these fields.
+Payouts require the same body fields as collections: a positive kwacha `amount` with at most two decimal places, `currency: "ZMW"`, your `reference`, a `+260` phone number, and an available `mtn` or `airtel` operator. Send `5.25` for K5.25; whole kwacha amounts such as `5` are also valid. Values with more than two decimal places and monetary strings are invalid. Send only these fields.
 
 Save the instructions and a new [idempotency key](./idempotency.md) before creating each payout. The `Idempotency-Key` header requires 8–128 letters, digits, underscores, or hyphens.
 
 ## 2. Create a payout
 
-Load your quickstart `.env` file into the current shell as shown in [Getting started](./getting-started.md#1-get-partner-access). This example pays **525 ngwee (K5.25)** to the recipient:
+Load your quickstart `.env` file into the current shell as shown in [Getting started](./getting-started.md#1-get-partner-access). This example pays **5.25 kwacha (K5.25)** to the recipient:
 
 ```bash title="Create a payout"
 curl --request POST "$SLIDE_BASE_URL/payouts" \
@@ -24,7 +24,7 @@ curl --request POST "$SLIDE_BASE_URL/payouts" \
   --header "Content-Type: application/json" \
   --header "Idempotency-Key: payout_transfer_1001" \
   --data '{
-    "amount": 525,
+    "amount": 5.25,
     "currency": "ZMW",
     "reference": "transfer_1001",
     "phoneNumber": "+260961234567",
@@ -44,7 +44,7 @@ An illustrative HTTP `200` response is:
             "applicationId": "20000000-0000-4000-8000-000000000001",
             "type": "payout",
             "status": "created",
-            "amount": 525,
+            "amount": 5.25,
             "feeAmount": 0,
             "feeApplied": false,
             "currency": "ZMW",
@@ -60,7 +60,7 @@ An illustrative HTTP `200` response is:
 }
 ```
 
-Save `data.payout.id` with your reference and idempotency key. `amount` and `feeAmount` are integer ngwee as JSON numbers. HTTP `200` returns a payment record; confirm delivery to the recipient using its status.
+Save `data.payout.id` with your reference and idempotency key. `amount` and `feeAmount` are kwacha as JSON numbers with at most two decimal places. HTTP `200` returns a payment record; confirm delivery to the recipient using its status.
 
 For a new payout, `amount + feeAmount` moves from available `collateral` into `reservedCollateral`. Repeating the request with the original key and unchanged instructions returns the existing payout without reserving funds again.
 
@@ -89,7 +89,7 @@ Read `data.payout.status`:
 - `failed`: confirmed failure; the amount and fee reservation returned to available collateral.
 - `created`, `pending`, or `unknown`: unresolved; the amount and fee remain reserved.
 
-`feeAmount` is the payout fee in integer ngwee, fixed when this payment was created. `feeApplied` becomes `true` only on success, including when the fee is zero. Failed payouts do not apply a fee.
+`feeAmount` is the payout fee in kwacha, fixed when this payment was created. `feeApplied` becomes `true` only on success, including when the fee is zero. Failed payouts do not apply a fee.
 
 Do not issue a replacement solely because a request timed out, a webhook is missing, or the status is `unknown`. Retrieve the original payout first. If you did not receive its ID, retry the original request with its original key and unchanged instructions. For a persistently unresolved outcome, contact [ONBOARDING_CONTACT] with the payment ID and reference. See [Payment statuses](./payment-statuses.md).
 

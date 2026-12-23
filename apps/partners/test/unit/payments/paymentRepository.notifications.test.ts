@@ -59,6 +59,8 @@ function givenWebhook(type: PaymentType, status: PaymentStatus) {
                 type: `${type}.${status}`,
                 payment: {
                     ...givenPaymentRecord({ type, status, providerReference: 'provider-123' }),
+                    amount: 12.5,
+                    feeAmount: 0,
                     createdAt: '2026-12-21T00:00:00.000Z',
                     updatedAt: '2026-12-21T00:00:00.000Z',
                 },
@@ -466,6 +468,20 @@ describe('PrismaPaymentRepository notification failures', () => {
         )
         expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
     })
+
+    it.each([{ amount: BigInt(Number.MAX_SAFE_INTEGER) }, { feeAmount: BigInt(Number.MAX_SAFE_INTEGER) }])(
+        'rejects stored ngwee that cannot round-trip before enqueuing a terminal webhook: %j',
+        async (changes) => {
+            const payment = givenStoredPayment({ status: 'pending' })
+            const { repository, transaction } = givenNotificationRepository(payment)
+            transaction.payment.update.mockResolvedValueOnce({ ...payment, status: 'successful', ...changes })
+
+            await expect(repository.applyProviderNotification(givenNotification())).rejects.toStrictEqual(
+                new Error('Money amount cannot be represented exactly'),
+            )
+            expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
+        },
+    )
 
     it.each(['P2034', 'P2002'])('maps genuine %s transaction conflicts without retrying mutations', async (code) => {
         const { repository, database, transaction } = givenPaymentRepository()

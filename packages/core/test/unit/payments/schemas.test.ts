@@ -70,8 +70,8 @@ describe('createPaymentSchema', () => {
     })
 
     describe.each(paymentOperators)('%s instructions', (operator) => {
-        it.each([1, 1050, Number.MAX_SAFE_INTEGER])(
-            'preserves integer ngwee instructions for amount %p and trims the reference',
+        it.each([0.01, 1, 1.5, 2.55, 10.5, Number.MAX_SAFE_INTEGER / 100])(
+            'preserves numeric kwacha instructions for amount %p and trims the reference',
             (amount) => {
                 const input = givenPaymentInput({ operator, amount, reference: ' Order 123 ' })
 

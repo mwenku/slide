@@ -91,7 +91,7 @@ The body contains `type` and `payment`. Supported event types are:
 - `payout.successful`
 - `payout.failed`
 
-No outcome webhook is sent for `created`, `pending`, or `unknown` payments. This example confirms the 1050 ngwee (K10.50) collection from the [Collections](./collections.md) guide:
+No outcome webhook is sent for `created`, `pending`, or `unknown` payments. This example confirms the 10.50 kwacha (K10.50) collection from the [Collections](./collections.md) guide:
 
 ```json title="Collection successful"
 {
@@ -102,7 +102,7 @@ No outcome webhook is sent for `created`, `pending`, or `unknown` payments. This
         "applicationId": "20000000-0000-4000-8000-000000000001",
         "type": "collection",
         "status": "successful",
-        "amount": 1050,
+        "amount": 10.5,
         "feeAmount": 0,
         "feeApplied": true,
         "currency": "ZMW",
@@ -117,7 +117,7 @@ No outcome webhook is sent for `created`, `pending`, or `unknown` payments. This
 }
 ```
 
-Match `payment.id`, `payment.applicationId`, and `payment.reference` to your records. `amount` and `feeAmount` are integer ngwee as JSON numbers. `feeApplied` is `true` on a successful payment, including when its fee is zero.
+Match `payment.id`, `payment.applicationId`, and `payment.reference` to your records. `amount` and `feeAmount` are kwacha as JSON numbers with at most two decimal places. `feeApplied` is `true` on a successful payment, including when its fee is zero.
 
 After verification:
 

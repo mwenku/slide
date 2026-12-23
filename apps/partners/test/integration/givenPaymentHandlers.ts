@@ -2,6 +2,7 @@ import type { Transaction } from '@prisma/client'
 import type { ApplicationContext, PaymentInput, PaymentProvider, PaymentRecord, PaymentType } from '@slide/core'
 import { digestPaymentRequest } from '@slide/core'
 import { randomUUID } from 'node:crypto'
+import { kwachaToNgwee } from '../../utils/money'
 import type { PartnerApp } from './givenPartnerApp'
 import { givenPartner, givenPartnerApplication } from './givenPartnerApp'
 
@@ -10,7 +11,7 @@ const paymentTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
 export function givenPaymentHandlerInput(changes: Partial<PaymentInput> = {}): PaymentInput {
     return {
-        amount: 1250,
+        amount: 12.5,
         currency: 'ZMW',
         reference: 'invoice-123',
         phoneNumber: '+260971234567',
@@ -45,13 +46,29 @@ export function expectPaymentHandlerProviderUnused(
     expect(provider.parseNotification.mock.calls).toStrictEqual([])
 }
 
+function givenPaymentHandlerInstructions(input: PaymentInput) {
+    const amount = kwachaToNgwee(input.amount)
+    if (amount === undefined) {
+        throw new Error('Expected a valid kwacha amount in payment handler fixtures')
+    }
+    return { ...input, amount }
+}
+
 export async function givenPaymentHandlerSeed(
     fixture: PartnerApp,
     context: ApplicationContext,
     type: PaymentType = 'collection',
     input = givenPaymentHandlerInput(),
 ) {
-    return fixture.payments.create(context, type, input, randomUUID(), digestPaymentRequest(type, input), true)
+    const instructions = givenPaymentHandlerInstructions(input)
+    return fixture.payments.create(
+        context,
+        type,
+        instructions,
+        randomUUID(),
+        digestPaymentRequest(type, instructions),
+        true,
+    )
 }
 
 export async function givenPaymentHandlerApplication(fixture: PartnerApp, collateral = 0) {
@@ -156,6 +173,8 @@ export function expectPaymentHandlerResponse(
 export function givenPaymentHandlerResponse(payment: PaymentRecord) {
     return {
         ...payment,
+        amount: payment.amount / 100,
+        feeAmount: payment.feeAmount / 100,
         createdAt: payment.createdAt.toISOString(),
         updatedAt: payment.updatedAt.toISOString(),
     }
@@ -164,8 +183,8 @@ export function givenPaymentHandlerResponse(payment: PaymentRecord) {
 export function givenTransactionHandlerResponse(transaction: Transaction) {
     return {
         ...transaction,
-        amount: Number(transaction.amount),
-        feeAmount: Number(transaction.feeAmount),
+        amount: Number(transaction.amount) / 100,
+        feeAmount: Number(transaction.feeAmount) / 100,
         createdAt: transaction.createdAt.toISOString(),
     }
 }
@@ -178,7 +197,7 @@ export async function givenPaymentHandlerPage(
     fixture: PartnerApp,
     resource: 'collections' | 'payouts' | 'transactions',
 ) {
-    const account = await givenPaymentHandlerApplication(fixture, 5000)
+    const account = await givenPaymentHandlerApplication(fixture, 500000)
     const type = resource === 'payouts' ? 'payout' : 'collection'
     const payments = []
     const amounts = resource === 'transactions' ? [100, 200, 300] : [100, 200, 300, 400]
@@ -228,6 +247,7 @@ export async function expectPaymentHandlerCreation(
     idempotencyKey: string,
     previousState: Awaited<ReturnType<typeof givenPaymentHandlerState>>,
 ) {
+    const instructions = givenPaymentHandlerInstructions(input)
     expectPaymentHandlerResponse(response, 200, {
         message: 'Ok',
         data: {
@@ -255,12 +275,12 @@ export async function expectPaymentHandlerCreation(
     ])
     expect(storedPayment).toStrictEqual({
         ...payment,
-        amount: BigInt(input.amount),
+        amount: BigInt(instructions.amount),
         feeAmount: 0n,
         createdAt: new Date(payment.createdAt),
         updatedAt: new Date(payment.updatedAt),
         idempotencyKey,
-        requestDigest: digestPaymentRequest(type, input),
+        requestDigest: digestPaymentRequest(type, instructions),
         submissionAttempted: false,
         collateralReserved: type === 'payout',
         collateralApplied: false,
@@ -271,7 +291,7 @@ export async function expectPaymentHandlerCreation(
             id: expect.stringMatching(paymentIdentifierPattern),
             paymentId: payment.id,
             type,
-            amount: BigInt(input.amount),
+            amount: BigInt(instructions.amount),
             feeAmount: 0n,
             currency: input.currency,
             reference: input.reference,
@@ -307,7 +327,7 @@ export async function expectPaymentHandlerCreation(
         },
     ])
     const state = await givenPaymentHandlerState(fixture)
-    const reservation = type === 'payout' ? BigInt(input.amount) : 0n
+    const reservation = type === 'payout' ? BigInt(instructions.amount) : 0n
     expect(state).toStrictEqual({
         ...previousState,
         applications: previousState.applications.map((application) =>

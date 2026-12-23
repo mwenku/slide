@@ -217,6 +217,8 @@ export async function expectWebhookTransition(
                     type: `${payment.type}.${notification.status}`,
                     payment: {
                         ...payment,
+                        amount: payment.amount / 100,
+                        feeAmount: payment.feeAmount / 100,
                         feeApplied: notification.status === 'successful',
                         status: notification.status,
                         providerReference: notification.reference,

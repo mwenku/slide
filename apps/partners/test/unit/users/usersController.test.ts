@@ -29,29 +29,36 @@ function givenUsersController() {
 }
 
 describe('UsersController', () => {
-    it('routes an Airtel number to the injected Airtel client', async () => {
+    it.each([
+        { phoneNumber: '260571234567', normalized: '260571234567' },
+        { phoneNumber: '+260571234567', normalized: '260571234567' },
+        { phoneNumber: '+260971234567', normalized: '260971234567' },
+    ])('routes $phoneNumber to the injected Airtel client', async ({ phoneNumber, normalized }) => {
         const { controller, client, airtelClient } = givenUsersController()
         const user = { given_name: 'Example', status: 'ACTIVE' }
         airtelClient.getBasicUserInfo.mockResolvedValueOnce(user)
 
-        await expect(controller.getUserInfo('+260971234567')).resolves.toStrictEqual({
+        await expect(controller.getUserInfo(phoneNumber)).resolves.toStrictEqual({
             message: 'Ok',
-            data: { operator: 'airtel', phoneNumber: '260971234567', user },
+            data: { operator: 'airtel', phoneNumber: normalized, user },
         })
         expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
-        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([['260971234567']])
+        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([[normalized]])
     })
 
-    it('preserves Airtel provider failure without calling MTN', async () => {
-        const { controller, client, airtelClient } = givenUsersController()
-        const error = new ServiceUnavailableError('airtel user information request failed')
-        airtelClient.getBasicUserInfo.mockRejectedValueOnce(error)
+    it.each(['260571234567', '260771234567'])(
+        'preserves Airtel failure for %s without calling MTN',
+        async (phoneNumber) => {
+            const { controller, client, airtelClient } = givenUsersController()
+            const error = new ServiceUnavailableError('airtel user information request failed')
+            airtelClient.getBasicUserInfo.mockRejectedValueOnce(error)
 
-        await expect(controller.getUserInfo('260771234567')).rejects.toBe(error)
+            await expect(controller.getUserInfo(phoneNumber)).rejects.toBe(error)
 
-        expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
-        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([['260771234567']])
-    })
+            expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
+            expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([[phoneNumber]])
+        },
+    )
     it('requires ApplicationGuard on the users route group', () => {
         expect(Reflect.getMetadata(PATH_METADATA, UsersController)).toBe('users')
         expect(Reflect.getMetadata(GUARDS_METADATA, UsersController)).toStrictEqual([ApplicationGuard])
@@ -95,13 +102,27 @@ describe('UsersController', () => {
 
     it.each([
         { phoneNumber: 260961234567, message: 'Invalid input: expected string, received number' },
+        {
+            phoneNumber: '26057123456',
+            message: 'Invalid string: must match pattern /^\\+?260\\d{9}$/',
+        },
+        {
+            phoneNumber: '+2605712345678',
+            message: 'Invalid string: must match pattern /^\\+?260\\d{9}$/',
+        },
+        {
+            phoneNumber: '26057a234567',
+            message: 'Invalid string: must match pattern /^\\+?260\\d{9}$/',
+        },
+        { phoneNumber: '260751234567', message: 'Unsupported mobile operator' },
         { phoneNumber: '260951234567', message: 'Unsupported mobile operator' },
     ])('preserves validation failure for $phoneNumber without provider calls', async ({ phoneNumber, message }) => {
-        const { controller, client } = givenUsersController()
+        const { controller, client, airtelClient } = givenUsersController()
 
         await expectUserInfoError(controller.getUserInfo(phoneNumber), new ValidationError({ phoneNumber: [message] }))
 
         expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
+        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([])
     })
 
     it.each([new NotFoundError(), new ServiceUnavailableError('mtn user information request failed')])(

@@ -12,6 +12,7 @@ import {
     EmptyResponseSchema,
     GetAdminPartnersQueryParams,
     GetPartnerApplicationsQueryParams,
+    GetRecoveryJobsQueryParams,
     HealthResponseSchema,
     HttpHeadersSchema,
     PartnerApplicationConfigResponseSchema,
@@ -24,12 +25,16 @@ import {
     PatchPartnerApplicationRequest,
     PatchPartnerApplicationWebhookConfigurationRequest,
     PaymentHeadersSchema,
+    PaymentParams,
     PayoutParams,
     PayoutResponseSchema,
     PayoutsResponseSchema,
     ProviderWebhookBodySchema,
     ProviderWebhookRawBodySchema,
     ProviderWebhookResponseSchema,
+    RecoveryJobParams,
+    RecoveryJobResponseSchema,
+    RecoveryJobsResponseSchema,
     TransactionParams,
     TransactionResponseSchema,
     TransactionsResponseSchema,
@@ -45,6 +50,7 @@ import { HealthController } from '../handlers/health/getHealth'
 import { PartnerController } from '../handlers/partner/partnerController'
 import { PaymentController } from '../handlers/payments/paymentController'
 import { ProviderWebhookController } from '../handlers/payments/providerWebhookController'
+import { RecoveryController } from '../handlers/recovery/recoveryController'
 import { UsersController } from '../handlers/users/usersController'
 
 type EndpointSchema = {
@@ -68,6 +74,22 @@ function endpoint(response: z.ZodType, input: Partial<Omit<EndpointSchema, 'resp
 }
 
 export const endpointSchemas = new Map<Function, EndpointSchema>([
+    [
+        RecoveryController.prototype.getRecoveryJobs,
+        endpoint(RecoveryJobsResponseSchema, { query: GetRecoveryJobsQueryParams }),
+    ],
+    [
+        RecoveryController.prototype.postPaymentReconciliation,
+        endpoint(RecoveryJobResponseSchema, { params: PaymentParams }),
+    ],
+    [
+        RecoveryController.prototype.postPaymentSubmissionRetry,
+        endpoint(RecoveryJobResponseSchema, { params: PaymentParams }),
+    ],
+    [
+        RecoveryController.prototype.postWebhookDeliveryRetry,
+        endpoint(RecoveryJobResponseSchema, { params: RecoveryJobParams }),
+    ],
     [AdminController.prototype.postAdminPartner, endpoint(CreatePartnerResponseSchema, { body: createPartnerSchema })],
     [
         AdminController.prototype.getAdminPartners,

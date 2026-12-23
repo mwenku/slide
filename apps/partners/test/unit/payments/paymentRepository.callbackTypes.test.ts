@@ -5,9 +5,11 @@ import {
     expectNoPaymentWrites,
     expectPaymentError,
     givenApplication,
+    givenCollectionCredit,
     givenNotification,
     givenNotificationRepository,
     givenPaymentRecord,
+    givenPayoutSettlement,
     givenStoredPayment,
     notificationLookup,
     paymentId,
@@ -90,11 +92,12 @@ describe.each([
                 providerReference: 'provider-123',
                 collateralReserved: type === 'payout' && !terminal,
                 collateralApplied: status === 'successful',
+                feeApplied: status === 'successful',
             },
         }
         transaction.payment.update.mockResolvedValueOnce({ ...payment, ...paymentUpdate.data })
         if (type === 'payout' && terminal) {
-            transaction.partner.updateMany.mockResolvedValueOnce({ count: 1 })
+            transaction.application.updateMany.mockResolvedValueOnce({ count: 1 })
         }
 
         await expect(
@@ -105,25 +108,11 @@ describe.each([
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
         expect(transaction.payment.update.mock.calls).toStrictEqual([[paymentUpdate]])
-        expect(transaction.partner.update.mock.calls).toStrictEqual(
-            type === 'collection' && status === 'successful'
-                ? [[{ where: { id: context.partnerId }, data: { collateral: { increment: 1250n } } }]]
-                : [],
+        expect(transaction.application.update.mock.calls).toStrictEqual(
+            type === 'collection' && status === 'successful' ? [[givenCollectionCredit()]] : [],
         )
-        expect(transaction.partner.updateMany.mock.calls).toStrictEqual(
-            type === 'payout' && terminal
-                ? [
-                      [
-                          {
-                              where: { id: context.partnerId, reservedCollateral: { gte: 1250n } },
-                              data: {
-                                  reservedCollateral: { decrement: 1250n },
-                                  ...(status === 'failed' && { collateral: { increment: 1250n } }),
-                              },
-                          },
-                      ],
-                  ]
-                : [],
+        expect(transaction.application.updateMany.mock.calls).toStrictEqual(
+            type === 'payout' && terminal ? [[givenPayoutSettlement(status)]] : [],
         )
         expect(transaction.auditLog.create.mock.calls).toStrictEqual([
             [{ data: { applicationId: context.applicationId, paymentId, action: `${type}.${status}` } }],
@@ -143,6 +132,7 @@ describe.each([
                 status,
                 providerReference: 'provider-123',
                 collateralApplied: status === 'successful',
+                feeApplied: status === 'successful',
             })
             const { repository, database, transaction } = givenNotificationRepository(payment)
 

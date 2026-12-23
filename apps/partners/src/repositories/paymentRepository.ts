@@ -16,8 +16,10 @@ import {
     ForbiddenError,
     NotFoundError,
     PaymentWebhookSchema,
+    ServiceUnavailableError,
     createTransactionRecord,
 } from '@slide/core'
+import { moneyNumber } from '../../utils/money'
 import { Database } from '../database'
 import { logger } from '../logger'
 
@@ -28,7 +30,9 @@ export function paymentRecord(payment: Payment): PaymentRecord {
         applicationId: payment.applicationId,
         type: payment.type,
         status: payment.status,
-        amount: Number(payment.amount),
+        amount: moneyNumber(payment.amount),
+        feeAmount: moneyNumber(payment.feeAmount),
+        feeApplied: payment.feeApplied,
         currency: 'ZMW',
         reference: payment.reference,
         phoneNumber: payment.phoneNumber,
@@ -41,7 +45,7 @@ export function paymentRecord(payment: Payment): PaymentRecord {
 }
 
 function transactionRecord(transaction: Transaction) {
-    return { ...transaction, amount: Number(transaction.amount) }
+    return { ...transaction, amount: moneyNumber(transaction.amount), feeAmount: moneyNumber(transaction.feeAmount) }
 }
 
 function afterCursor(cursor?: PartnerCursor) {
@@ -95,6 +99,19 @@ export class PrismaPaymentRepository implements PaymentRepository {
                         })
                         throw new ForbiddenError()
                     }
+                    const feeAmount = type === 'collection' ? application.collectionFee : application.payoutFee
+                    try {
+                        if (typeof feeAmount !== 'bigint') {
+                            throw new Error()
+                        }
+                        moneyNumber(feeAmount)
+                    } catch {
+                        throw new ServiceUnavailableError('Application fee configuration is invalid')
+                    }
+                    if (type === 'collection' && feeAmount > BigInt(input.amount)) {
+                        throw new ApplicationError(409, 'Collection fee exceeds the collection amount')
+                    }
+                    const reservedAmount = BigInt(input.amount) + feeAmount
                     if (type === 'payout') {
                         logger.log({
                             message: 'Reserving payout collateral',
@@ -102,11 +119,17 @@ export class PrismaPaymentRepository implements PaymentRepository {
                             applicationId: context.applicationId,
                             type,
                         })
-                        const reserved = await transaction.partner.updateMany({
-                            where: { id: context.partnerId, active: true, collateral: { gte: BigInt(input.amount) } },
+                        const reserved = await transaction.application.updateMany({
+                            where: {
+                                id: context.applicationId,
+                                partnerId: context.partnerId,
+                                active: true,
+                                partner: { active: true },
+                                collateral: { gte: reservedAmount },
+                            },
                             data: {
-                                collateral: { decrement: BigInt(input.amount) },
-                                reservedCollateral: { increment: BigInt(input.amount) },
+                                collateral: { decrement: reservedAmount },
+                                reservedCollateral: { increment: reservedAmount },
                             },
                         })
                         if (reserved.count !== 1) {
@@ -138,6 +161,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                             ...input,
                             type,
                             amount: BigInt(input.amount),
+                            feeAmount,
                             idempotencyKey: key,
                             requestDigest,
                             sandbox,
@@ -147,7 +171,11 @@ export class PrismaPaymentRepository implements PaymentRepository {
                     const record = paymentRecord(payment)
                     const immutableRecord = createTransactionRecord(record)
                     await transaction.transaction.create({
-                        data: { ...immutableRecord, amount: BigInt(immutableRecord.amount) },
+                        data: {
+                            ...immutableRecord,
+                            amount: BigInt(immutableRecord.amount),
+                            feeAmount: BigInt(immutableRecord.feeAmount),
+                        },
                     })
                     logger.log({ message: 'Enqueuing payment submission', paymentId: payment.id, type })
                     await transaction.outboxJob.create({ data: { paymentId: payment.id, type: 'submitPayment' } })
@@ -277,9 +305,9 @@ export class PrismaPaymentRepository implements PaymentRepository {
                             type: payment.type,
                             status: notification.status,
                         })
-                        await transaction.partner.update({
-                            where: { id: payment.partnerId },
-                            data: { collateral: { increment: payment.amount } },
+                        await transaction.application.update({
+                            where: { id: payment.applicationId, partnerId: payment.partnerId },
+                            data: { collateral: { increment: payment.amount - payment.feeAmount } },
                         })
                         logger.log({
                             message: 'Collection collateral credit accepted',
@@ -308,11 +336,16 @@ export class PrismaPaymentRepository implements PaymentRepository {
                             paymentId: payment.id,
                             status: notification.status,
                         })
-                        const settled = await transaction.partner.updateMany({
-                            where: { id: payment.partnerId, reservedCollateral: { gte: payment.amount } },
+                        const reservedAmount = payment.amount + payment.feeAmount
+                        const settled = await transaction.application.updateMany({
+                            where: {
+                                id: payment.applicationId,
+                                partnerId: payment.partnerId,
+                                reservedCollateral: { gte: reservedAmount },
+                            },
                             data: {
-                                reservedCollateral: { decrement: payment.amount },
-                                ...(notification.status === 'failed' && { collateral: { increment: payment.amount } }),
+                                reservedCollateral: { decrement: reservedAmount },
+                                ...(notification.status === 'failed' && { collateral: { increment: reservedAmount } }),
                             },
                         })
                         if (settled.count !== 1) {
@@ -344,6 +377,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                             providerReference: notification.reference,
                             collateralReserved: terminal ? false : payment.collateralReserved,
                             collateralApplied: notification.status === 'successful',
+                            feeApplied: notification.status === 'successful',
                         },
                     })
                     await transaction.auditLog.create({

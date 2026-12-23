@@ -11,19 +11,23 @@ export async function postProviderWebhook(
     repository: PaymentRepository,
     expectedType?: PaymentType,
 ) {
-    const provider = providers.get(operator)
+    const provider = providers.get(operator, expectedType)
     const parsed = expectedType
         ? await provider.parseNotification(rawBody, headers, expectedType)
         : await provider.parseNotification(rawBody, headers)
+
     if (parsed.operator !== operator) {
         logger.warn({ message: 'Provider notification rejected for operator mismatch', type: operator })
         throw new Error('Provider notification operator mismatch')
     }
+
     const notification = validateInput(ProviderNotificationSchema, parsed)
+
     if (expectedType) {
         await repository.applyProviderNotification(notification, expectedType)
     } else {
         await repository.applyProviderNotification(notification)
     }
+
     return successResponse({ received: true })
 }

@@ -52,7 +52,10 @@ function givenProviderWebhookController() {
     const providers = givenPaymentHttpProviders()
     const provider = givenPaymentHttpProvider()
     const repository = givenPaymentHttpRepository()
-    const controller = new ProviderWebhookController(providers, repository as unknown as PrismaPaymentRepository)
+    const controller = new ProviderWebhookController(
+        providers as unknown as PaymentProviders,
+        repository as unknown as PrismaPaymentRepository,
+    )
     return { controller, provider, providers, repository }
 }
 
@@ -110,7 +113,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
                 message: 'Ok',
                 data: { received: true },
             })
-            expect(providers.get.mock.calls).toStrictEqual([[operator]])
+            expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
             expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
             expect(provider.parseNotification.mock.calls[0][0]).toBe(request.rawBody)
             expect(provider.parseNotification.mock.calls[0][1]).toBe(request.headers)
@@ -140,7 +143,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         )
 
         await expect(controller[method](request)).resolves.toStrictEqual({ message: 'Ok', data: { received: true } })
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
     })
@@ -157,7 +160,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         )
 
         await expect(controller[method](request)).resolves.toStrictEqual({ message: 'Ok', data: { received: true } })
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers, ...typeArguments]])
         expect(provider.parseNotification.mock.calls[0][1]).toBe(request.headers)
         expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
@@ -171,7 +174,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         provider.parseNotification.mockRejectedValueOnce(error)
 
         await expect(controller[method](request)).rejects.toBe(error)
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[Buffer.alloc(0), request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
@@ -188,7 +191,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([
             [{ message: 'Provider notification rejected for operator mismatch', type: operator }],
         ])
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
@@ -201,7 +204,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         provider.parseNotification.mockRejectedValueOnce(error)
 
         await expect(controller[method](request)).rejects.toBe(error)
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
@@ -237,7 +240,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         provider.parseNotification.mockResolvedValueOnce({ ...givenPaymentHttpNotification({ operator }), ...changes })
 
         await expectPaymentHttpError(controller[method](request), new ValidationError(errors))
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository)
     })
@@ -255,7 +258,7 @@ describe.each(providerCallbackRoutes)('ProviderWebhookController.$method', (call
         repository.applyProviderNotification.mockRejectedValueOnce(error)
 
         await expect(controller[method](request)).rejects.toBe(error)
-        expect(providers.get.mock.calls).toStrictEqual([[operator]])
+        expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
         expectPaymentHttpProviderCalls(provider, [[request.rawBody, request.headers, ...typeArguments]])
         expectPaymentHttpRepositoryCalls(repository, { applyProviderNotification: [[notification, ...typeArguments]] })
     })

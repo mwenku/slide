@@ -7,7 +7,6 @@ dist/
 !.env.example
 .DS_Store
 tmp/
-apps/partners/docs/generated/
-apps/docs/.docusaurus/
-apps/docs/.generated/
-apps/docs/build/
+apps/partner-docs/.docusaurus/
+apps/partner-docs/.generated/
+apps/partner-docs/build/

@@ -41,8 +41,15 @@ export function givenResponseRecords() {
         partner: { ...partner, createdAt: partner.createdAt.toISOString() },
         application: { ...application, createdAt: application.createdAt.toISOString() },
         configuration: { ...configuration, createdAt: configuration.createdAt.toISOString() },
-        payment: { ...payment, createdAt: payment.createdAt.toISOString(), updatedAt: payment.updatedAt.toISOString() },
-        transaction: { ...transaction, createdAt: transaction.createdAt.toISOString() },
+        payment: {
+            ...payment,
+            createdAt: payment.createdAt.toISOString(),
+            updatedAt: payment.updatedAt.toISOString(),
+        },
+        transaction: {
+            ...transaction,
+            createdAt: transaction.createdAt.toISOString(),
+        },
         apiKey: `slide_sk_${'a'.repeat(64)}`,
         cursor: givenEncodedPaymentCursor(),
     }

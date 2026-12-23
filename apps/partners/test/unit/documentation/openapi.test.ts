@@ -25,17 +25,19 @@ describe('createOpenApiDocument', () => {
         expect(document.servers).toStrictEqual([{ url: expectedUrl }])
     })
 
-    it('defaults to the public document with administration explicitly disabled', () => {
+    it('defaults to the public document with internal operations explicitly disabled', () => {
         expect(createOpenApiDocument()).toStrictEqual(createOpenApiDocument(undefined, false))
     })
 
     it.each([undefined, false])(
-        'excludes exactly the five administration operations for public option %p',
-        (includeAdministration) => {
-            const document = createOpenApiDocument(undefined, includeAdministration)
+        'excludes the nine administration and three provider callback operations for public option %p',
+        (includeInternalOperations) => {
+            const document = createOpenApiDocument(undefined, includeInternalOperations)
 
             expect(Object.keys(document.paths).sort()).toStrictEqual(givenOpenApiPaths(false))
+            expect(Object.keys(document.paths)).toHaveLength(14)
             expect(givenOpenApiOperationRoutes(document)).toStrictEqual(givenOpenApiRoutes(false))
+            expect(givenOpenApiOperationRoutes(document)).toHaveLength(19)
         },
     )
 
@@ -44,37 +46,40 @@ describe('createOpenApiDocument', () => {
 
         expect(Object.keys(document.paths).sort()).toStrictEqual(givenOpenApiPaths())
         expect(givenOpenApiOperationRoutes(document)).toStrictEqual(givenOpenApiRoutes())
+        expect(givenOpenApiOperationRoutes(document)).toHaveLength(31)
     })
 
-    it.each([false, true])('documents exactly the tags for administration option %p', (includeAdministration) => {
-        const document = createOpenApiDocument(undefined, includeAdministration)
+    it.each([false, true])('documents exactly the tags for internal option %p', (includeInternalOperations) => {
+        const document = createOpenApiDocument(undefined, includeInternalOperations)
 
-        expect(document.tags.map(({ name }) => name)).toStrictEqual(givenOpenApiTagNames(includeAdministration))
+        expect(document.tags.map(({ name }) => name)).toStrictEqual(givenOpenApiTagNames(includeInternalOperations))
     })
 
-    it('excludes administrative authentication from all public information and tag metadata', () => {
+    it('excludes administration and provider callback metadata from public information and tags', () => {
         const document = createOpenApiDocument()
 
         expect(
-            JSON.stringify({ info: document.info, tags: document.tags }).match(/admin|bearer|authorization/gi),
+            JSON.stringify({ info: document.info, tags: document.tags }).match(
+                /admin|bearer|authorization|provider callback|provider notifications/gi,
+            ),
         ).toBeNull()
     })
 
     it.each([
         {
-            includeAdministration: false,
+            includeInternalOperations: false,
             description:
-                'Applications, collections, payouts, transactions, and account-holder lookup. Partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+                'Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
         },
         {
-            includeAdministration: true,
+            includeInternalOperations: true,
             description:
-                'Partner administration, applications, collections, payouts, transactions, and account-holder lookup. Administrative requests use a bearer credential; partner and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.',
+                'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.',
         },
     ])(
-        'documents the exact information for administration option $includeAdministration',
-        ({ includeAdministration, description }) => {
-            expect(createOpenApiDocument(undefined, includeAdministration).info).toStrictEqual({
+        'documents the exact information for internal option $includeInternalOperations',
+        ({ includeInternalOperations, description }) => {
+            expect(createOpenApiDocument(undefined, includeInternalOperations).info).toStrictEqual({
                 title: 'Slide Partners API',
                 version: '0.1.0',
                 description,
@@ -92,6 +97,12 @@ describe('createOpenApiDocument', () => {
             securitySchemes: { partnerApiKey, applicationApiKey },
             schemas: localDocument.components.schemas,
         })
+    })
+
+    it.each(['/collections', '/payouts'])('explains the partner payment contract for %s', (path) => {
+        expect(createOpenApiDocument().paths[path].post.description).toBe(
+            'Amounts are positive integer ngwee numbers: 1050 represents ZMW 10.50. Responses and outgoing webhooks use the same integer unit. Monetary strings and fractional values are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
+        )
     })
 
     it('defines the separate bearer, partner key and application key schemes', () => {
@@ -150,6 +161,10 @@ describe('createOpenApiDocument', () => {
             'deletePartnerApplicationApiKey',
             'postPartnerApiKey',
             'getUserInfo',
+            'getRecoveryJobs',
+            'postPaymentReconciliation',
+            'postPaymentSubmissionRetry',
+            'postWebhookDeliveryRetry',
         ]
         for (const operation of givenOpenApiOperations()) {
             expect(operation.responses[200].headers).toStrictEqual(

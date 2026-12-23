@@ -11,7 +11,8 @@ import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum'
 import { NotFoundError, ServiceUnavailableError, ValidationError } from '@slide/core'
 import 'reflect-metadata'
 import { ApplicationGuard } from '../../../src/auth'
-import type { MtnClient } from '../../../src/clients/mtnClient'
+import type { AirtelClient } from '../../../src/clients/airtel/airtelClient'
+import type { MtnClient } from '../../../src/clients/mtn/mtnClient'
 import { UsersController } from '../../../src/handlers/users/usersController'
 import { expectUserInfoError, givenMtnBasicUserInfo, givenUserInfoClient } from './givenUserInfo'
 
@@ -19,10 +20,38 @@ jest.mock('../../../src/auth', () => ({ ApplicationGuard: class {} }))
 
 function givenUsersController() {
     const client = givenUserInfoClient()
-    return { client, controller: new UsersController(client as unknown as MtnClient) }
+    const airtelClient = givenUserInfoClient()
+    return {
+        client,
+        airtelClient,
+        controller: new UsersController(client as unknown as MtnClient, airtelClient as unknown as AirtelClient),
+    }
 }
 
 describe('UsersController', () => {
+    it('routes an Airtel number to the injected Airtel client', async () => {
+        const { controller, client, airtelClient } = givenUsersController()
+        const user = { given_name: 'Example', status: 'ACTIVE' }
+        airtelClient.getBasicUserInfo.mockResolvedValueOnce(user)
+
+        await expect(controller.getUserInfo('+260971234567')).resolves.toStrictEqual({
+            message: 'Ok',
+            data: { operator: 'airtel', phoneNumber: '260971234567', user },
+        })
+        expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
+        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([['260971234567']])
+    })
+
+    it('preserves Airtel provider failure without calling MTN', async () => {
+        const { controller, client, airtelClient } = givenUsersController()
+        const error = new ServiceUnavailableError('airtel user information request failed')
+        airtelClient.getBasicUserInfo.mockRejectedValueOnce(error)
+
+        await expect(controller.getUserInfo('260771234567')).rejects.toBe(error)
+
+        expect(client.getBasicUserInfo.mock.calls).toStrictEqual([])
+        expect(airtelClient.getBasicUserInfo.mock.calls).toStrictEqual([['260771234567']])
+    })
     it('requires ApplicationGuard on the users route group', () => {
         expect(Reflect.getMetadata(PATH_METADATA, UsersController)).toBe('users')
         expect(Reflect.getMetadata(GUARDS_METADATA, UsersController)).toStrictEqual([ApplicationGuard])
@@ -66,7 +95,7 @@ describe('UsersController', () => {
 
     it.each([
         { phoneNumber: 260961234567, message: 'Invalid input: expected string, received number' },
-        { phoneNumber: '260971234567', message: 'Unsupported mobile operator' },
+        { phoneNumber: '260951234567', message: 'Unsupported mobile operator' },
     ])('preserves validation failure for $phoneNumber without provider calls', async ({ phoneNumber, message }) => {
         const { controller, client } = givenUsersController()
 

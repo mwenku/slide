@@ -40,8 +40,15 @@ describe.each([
 ] as const)('$name', ({ handler, type, field }) => {
     it.each([
         { operator: 'airtel', sandbox: true, amount: 1500, reference: 'order-123', key: idempotencyKey },
-        { operator: 'mtn', sandbox: false, amount: 1500, reference: 'order-123', key: idempotencyKey },
+        { operator: 'mtn', sandbox: false, amount: 15, reference: 'order-123', key: idempotencyKey },
         { operator: 'airtel', sandbox: false, amount: 1, reference: 'a', key: 'a'.repeat(8) },
+        {
+            operator: 'mtn',
+            sandbox: true,
+            amount: 255,
+            reference: 'integer-order',
+            key: idempotencyKey,
+        },
         {
             operator: 'mtn',
             sandbox: true,
@@ -79,7 +86,7 @@ describe.each([
             expect(jest.mocked(logger.log).mock.invocationCallOrder[0]).toBeLessThan(
                 repository.create.mock.invocationCallOrder[0],
             )
-            expect(providers.get.mock.calls).toStrictEqual([[operator]])
+            expect(providers.get.mock.calls).toStrictEqual([[operator, type]])
             expectPaymentHttpProviderCalls(provider)
         },
     )
@@ -87,6 +94,10 @@ describe.each([
     it.each<InvalidInput>([
         {
             input: { ...givenPaymentHttpInput(), amount: 0 },
+            errors: { amount: ['Too small: expected number to be >0'] },
+        },
+        {
+            input: { ...givenPaymentHttpInput(), amount: -1 },
             errors: { amount: ['Too small: expected number to be >0'] },
         },
         {
@@ -120,7 +131,12 @@ describe.each([
         },
         {
             input: { ...givenPaymentHttpInput(), phoneNumber: '0977123456' },
-            errors: { phoneNumber: ['Invalid string: must match pattern /^\\+260\\d{9}$/'] },
+            errors: {
+                phoneNumber: [
+                    'Too small: expected string to have exactly 13 characters',
+                    'Invalid string: must match pattern /^\\+260\\d{9}$/',
+                ],
+            },
         },
         {
             input: { ...givenPaymentHttpInput(), operator: 'other' },
@@ -139,6 +155,11 @@ describe.each([
             errors: { _root: ['Unrecognized key: "partnerId"'] },
         },
         { input: { ...givenPaymentHttpInput(), sandbox: true }, errors: { _root: ['Unrecognized key: "sandbox"'] } },
+        { input: { ...givenPaymentHttpInput(), feeAmount: 100 }, errors: { _root: ['Unrecognized key: "feeAmount"'] } },
+        {
+            input: { ...givenPaymentHttpInput(), feeApplied: true },
+            errors: { _root: ['Unrecognized key: "feeApplied"'] },
+        },
         { input: null, errors: { _root: ['Invalid input: expected object, received null'] } },
     ])('rejects invalid payment input %j before any dependency call', async ({ input, errors }) => {
         const repository = givenPaymentHttpRepository()
@@ -151,6 +172,34 @@ describe.each([
         expectPaymentHttpRepositoryCalls(repository)
         expect(providers.get.mock.calls).toStrictEqual([])
     })
+
+    it.each(['\n', '\r', '\u2028', '\u2029'])(
+        'rejects a phone number ending with line break %p before any dependency call',
+        async (lineBreak) => {
+            const repository = givenPaymentHttpRepository()
+            const providers = givenPaymentHttpProviders()
+            const input = givenPaymentHttpInput()
+
+            await expectPaymentHttpError(
+                handler(
+                    context,
+                    { ...input, phoneNumber: `${input.phoneNumber}${lineBreak}` },
+                    idempotencyKey,
+                    repository,
+                    providers,
+                ),
+                new ValidationError({
+                    phoneNumber: [
+                        'Too big: expected string to have exactly 13 characters',
+                        'Invalid string: must match pattern /^\\+260\\d{9}$/',
+                    ],
+                }),
+            )
+
+            expectPaymentHttpRepositoryCalls(repository)
+            expect(providers.get.mock.calls).toStrictEqual([])
+        },
+    )
 
     it.each(['', 'a'.repeat(7), 'a'.repeat(129), ' payment-key-123', 'payment key 123', ['payment-key-123']])(
         'rejects an invalid idempotency key %p before lookup',
@@ -291,7 +340,10 @@ describe.each([
                 [otherContext, type, input, idempotencyKey, givenPaymentHttpDigest(type), true],
             ],
         })
-        expect(providers.get.mock.calls).toStrictEqual([['airtel'], ['airtel']])
+        expect(providers.get.mock.calls).toStrictEqual([
+            ['airtel', type],
+            ['airtel', type],
+        ])
         expectPaymentHttpProviderCalls(provider)
     })
 
@@ -325,7 +377,7 @@ describe.each([
         expectPaymentHttpRepositoryCalls(repository, {
             findByIdempotency: [[context.applicationId, type, idempotencyKey]],
         })
-        expect(providers.get.mock.calls).toStrictEqual([['airtel']])
+        expect(providers.get.mock.calls).toStrictEqual([['airtel', type]])
     })
 
     it.each([new ForbiddenError(), new ConflictError(), new Error('Payment creation failed')])(
@@ -344,7 +396,7 @@ describe.each([
                 findByIdempotency: [[context.applicationId, type, idempotencyKey]],
                 create: [[context, type, input, idempotencyKey, givenPaymentHttpDigest(type), true]],
             })
-            expect(providers.get.mock.calls).toStrictEqual([['airtel']])
+            expect(providers.get.mock.calls).toStrictEqual([['airtel', type]])
             expectPaymentHttpProviderCalls(provider)
         },
     )
@@ -363,11 +415,11 @@ it('creates collection and payout instructions independently for the same applic
 
     await expect(postCollection(context, input, idempotencyKey, repository, providers)).resolves.toStrictEqual({
         message: 'Ok',
-        data: { collection },
+        data: { collection: collection },
     })
     await expect(postPayout(context, input, idempotencyKey, repository, providers)).resolves.toStrictEqual({
         message: 'Ok',
-        data: { payout },
+        data: { payout: payout },
     })
     expectPaymentHttpRepositoryCalls(repository, {
         findByIdempotency: [
@@ -379,7 +431,10 @@ it('creates collection and payout instructions independently for the same applic
             [context, 'payout', input, idempotencyKey, givenPaymentHttpDigest('payout'), true],
         ],
     })
-    expect(providers.get.mock.calls).toStrictEqual([['airtel'], ['airtel']])
+    expect(providers.get.mock.calls).toStrictEqual([
+        ['airtel', 'collection'],
+        ['airtel', 'payout'],
+    ])
     expectPaymentHttpProviderCalls(provider)
 })
 
@@ -516,6 +571,8 @@ describe.each([
             type,
             status,
             providerReference: 'provider-reference',
+            feeAmount: 135,
+            feeApplied: status === 'successful',
             updatedAt: new Date('2026-12-22T00:00:00.000Z'),
         })
         repository.get.mockResolvedValueOnce(payment)
@@ -626,7 +683,10 @@ describe('getTransactions', () => {
 
             expect(firstPage).toStrictEqual({
                 message: 'Ok',
-                data: { transactions: [firstTransaction, transaction], cursor: cursor.encodedCursor },
+                data: {
+                    transactions: [firstTransaction, transaction],
+                    cursor: cursor.encodedCursor,
+                },
             })
             await expect(
                 getTransactions(context, { limit: '2', cursor: firstPage.data.cursor }, repository),
@@ -704,13 +764,18 @@ describe('getApplicationTransaction', () => {
         async (type) => {
             const repository = givenPaymentHttpRepository()
             const transaction = Object.freeze(
-                givenPaymentHttpTransaction({ type, amount: Number.MAX_SAFE_INTEGER, operator: 'mtn' }),
+                givenPaymentHttpTransaction({
+                    type,
+                    amount: Number.MAX_SAFE_INTEGER,
+                    feeAmount: 125,
+                    operator: 'mtn',
+                }),
             )
             repository.getTransaction.mockResolvedValueOnce(transaction)
 
             await expect(getApplicationTransaction(context, transaction.id, repository)).resolves.toStrictEqual({
                 message: 'Ok',
-                data: { transaction },
+                data: { transaction: transaction },
             })
             expectPaymentHttpRepositoryCalls(repository, { getTransaction: [[context.applicationId, transaction.id]] })
             expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])

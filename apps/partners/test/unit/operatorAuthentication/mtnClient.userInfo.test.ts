@@ -1,5 +1,5 @@
 import { NotFoundError, ServiceUnavailableError, ValidationError } from '@slide/core'
-import type { MtnClientParams } from '../../../src/clients/mtnClient'
+import type { MtnClientParams } from '../../../src/clients/mtn/mtnClient'
 import { expectUserInfoError, givenMtnBasicUserInfo } from '../users/givenUserInfo'
 import { givenMtnClient, givenMtnClientParams, givenMtnTokenResponse } from './givenMtnClient'
 import { givenOperatorTokenStream } from './givenOperatorToken'

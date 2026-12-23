@@ -3,14 +3,15 @@ import { APP_FILTER } from '@nestjs/core'
 import 'reflect-metadata'
 import { AppModule } from '../../src/app.module'
 import { AdminGuard, ApplicationGuard, PartnerGuard } from '../../src/auth'
-import { AirtelClient } from '../../src/clients/airtelClient'
-import { MtnClient } from '../../src/clients/mtnClient'
+import { AirtelClient } from '../../src/clients/airtel/airtelClient'
+import { MtnClient } from '../../src/clients/mtn/mtnClient'
 import { AdminController } from '../../src/handlers/admin/adminController'
 import { PartnerApplicationsController } from '../../src/handlers/applications/partnerApplicationsController'
 import { HealthController } from '../../src/handlers/health/getHealth'
 import { PartnerController } from '../../src/handlers/partner/partnerController'
 import { PaymentController } from '../../src/handlers/payments/paymentController'
 import { ProviderWebhookController } from '../../src/handlers/payments/providerWebhookController'
+import { RecoveryController } from '../../src/handlers/recovery/recoveryController'
 import { UsersController } from '../../src/handlers/users/usersController'
 import { ApiExceptionFilter } from '../../src/middleware/apiExceptionFilter'
 
@@ -24,11 +25,13 @@ describe('partner API route registration', () => {
             ProviderWebhookController,
             UsersController,
             HealthController,
+            RecoveryController,
         ])
     })
 
-    it('requires staff authentication for the admin controller', () => {
+    it('requires staff authentication for administration and developer recovery', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, AdminController)).toStrictEqual([AdminGuard])
+        expect(Reflect.getMetadata(GUARDS_METADATA, RecoveryController)).toStrictEqual([AdminGuard])
     })
 
     it('keeps process health public', () => {

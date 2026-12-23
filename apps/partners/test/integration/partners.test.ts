@@ -41,8 +41,10 @@ function givenApplicationConfiguration(
         collectionWebhookUrl: null,
         payoutWebhookUrl: null,
         webhookSecretConfigured: false,
-        collateral: '0',
-        reservedCollateral: '0',
+        collateral: 0,
+        reservedCollateral: 0,
+        collectionFee: 0,
+        payoutFee: 0,
         currency: 'ZMW',
         ...changes,
     }
@@ -55,6 +57,10 @@ function givenStoredApplication(
     return {
         ...application,
         createdAt: new Date(application.createdAt),
+        collateral: 0n,
+        reservedCollateral: 0n,
+        collectionFee: 0n,
+        payoutFee: 0n,
         collectionWebhookUrl: null,
         payoutWebhookUrl: null,
         webhookSecretEncrypted: null,
@@ -149,8 +155,6 @@ describe('partners HTTP integration', () => {
         expect(await fixture.database.partner.findUnique({ where: { id: partner.id } })).toStrictEqual({
             ...partner,
             createdAt: new Date(partner.createdAt),
-            collateral: 0n,
-            reservedCollateral: 0n,
         })
         expect(await fixture.database.apiKey.findMany()).toStrictEqual([givenStoredApiKey(partner.id, null, apiKey)])
         expectResponse(
@@ -192,8 +196,6 @@ describe('partners HTTP integration', () => {
         expect(await fixture.database.partner.findUnique({ where: { id: partner.id } })).toStrictEqual({
             ...updatedPartner,
             createdAt: new Date(partner.createdAt),
-            collateral: 0n,
-            reservedCollateral: 0n,
         })
         expect(await fixture.database.apiKey.findMany()).toStrictEqual(apiKeys)
     })
@@ -894,17 +896,17 @@ describe('partners HTTP integration', () => {
     it('returns exact balances for each authenticated application and rejects an application override', async () => {
         const owner = await givenPartnerWithApplication(fixture)
         const other = await givenPartnerWithApplication(fixture)
-        const collateral = '9007199254740993'
-        const reservedCollateral = '1234'
-        await fixture.database.partner.update({
-            where: { id: owner.partner.id },
-            data: { collateral: BigInt(collateral), reservedCollateral: BigInt(reservedCollateral) },
+        const collateral = Number.MAX_SAFE_INTEGER
+        const reservedCollateral = 1234
+        await fixture.database.application.update({
+            where: { id: owner.application.id },
+            data: { collateral: BigInt(collateral), reservedCollateral: 1234n },
         })
         const records = await givenStoredRecords(fixture)
 
         for (const { applicationHeaders, application, balances } of [
             { ...owner, balances: { collateral, reservedCollateral } },
-            { ...other, balances: { collateral: '0', reservedCollateral: '0' } },
+            { ...other, balances: { collateral: 0, reservedCollateral: 0 } },
         ]) {
             expectResponse(await fixture.request('GET', '/partner/config', undefined, applicationHeaders), 200, {
                 message: 'Ok',

@@ -30,6 +30,8 @@ export function givenStoredPayment(changes: Partial<Payment> = {}): Payment {
         ...context,
         ...givenPaymentInput(),
         amount: 1250n,
+        feeAmount: 0n,
+        feeApplied: changes.status === 'successful',
         type: 'collection',
         status: 'created',
         providerReference: null,
@@ -50,6 +52,8 @@ export function givenPaymentRecord(changes: Partial<PaymentRecord> = {}): Paymen
         id: paymentId,
         ...context,
         ...givenPaymentInput(),
+        feeAmount: 0,
+        feeApplied: changes.status === 'successful',
         type: 'collection',
         status: 'created',
         providerReference: null,
@@ -67,6 +71,7 @@ export function givenStoredTransaction(changes: Partial<Transaction> = {}): Tran
         ...context,
         type: 'collection',
         amount: 1250n,
+        feeAmount: 0n,
         currency: 'ZMW',
         reference: 'invoice-123',
         operator: 'mtn',
@@ -77,6 +82,13 @@ export function givenStoredTransaction(changes: Partial<Transaction> = {}): Tran
 
 export function givenApplication(changes = {}) {
     return {
+        id: context.applicationId,
+        partnerId: context.partnerId,
+        active: true,
+        collateral: 10000n,
+        reservedCollateral: 0n,
+        collectionFee: 0n,
+        payoutFee: 0n,
         collectionWebhookUrl: 'https://example.com/collections',
         payoutWebhookUrl: 'https://example.com/payouts',
         webhookSecretEncrypted: 'encrypted-secret',
@@ -96,14 +108,47 @@ export function givenNotification(changes: Partial<ProviderNotification> = {}): 
     }
 }
 
+export function givenCollectionCredit(amount = 1250n, applicationId = context.applicationId) {
+    return {
+        where: { id: applicationId, partnerId: context.partnerId },
+        data: { collateral: { increment: amount } },
+    }
+}
+
+export function givenPayoutReservation(amount = 1250n, applicationId = context.applicationId) {
+    return {
+        where: {
+            id: applicationId,
+            partnerId: context.partnerId,
+            active: true,
+            partner: { active: true },
+            collateral: { gte: amount },
+        },
+        data: { collateral: { decrement: amount }, reservedCollateral: { increment: amount } },
+    }
+}
+
+export function givenPayoutSettlement(
+    status: ProviderNotification['status'],
+    amount = 1250n,
+    applicationId = context.applicationId,
+) {
+    return {
+        where: { id: applicationId, partnerId: context.partnerId, reservedCollateral: { gte: amount } },
+        data: {
+            reservedCollateral: { decrement: amount },
+            ...(status === 'failed' && { collateral: { increment: amount } }),
+        },
+    }
+}
+
 export function givenPrismaError(code: string) {
     return new Prisma.PrismaClientKnownRequestError('Database request failed', { code, clientVersion: '6.19.1' })
 }
 
 export function givenPaymentRepository() {
     const transaction = {
-        application: { findFirst: jest.fn() },
-        partner: { update: jest.fn(), updateMany: jest.fn() },
+        application: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
         payment: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
         transaction: { create: jest.fn() },
         outboxJob: { create: jest.fn() },
@@ -119,14 +164,25 @@ export function givenPaymentRepository() {
     return { repository: new PrismaPaymentRepository(database as unknown as Database), database, transaction }
 }
 
-export function givenAcceptedCreation(type: PaymentType, sandbox = false) {
+export function givenAcceptedCreation(
+    type: PaymentType,
+    sandbox = false,
+    application = givenApplication(),
+    input = givenPaymentInput(),
+) {
     const fixture = givenPaymentRepository()
-    fixture.transaction.application.findFirst.mockResolvedValueOnce({ id: context.applicationId })
+    fixture.transaction.application.findFirst.mockResolvedValueOnce(application)
     if (type === 'payout') {
-        fixture.transaction.partner.updateMany.mockResolvedValueOnce({ count: 1 })
+        fixture.transaction.application.updateMany.mockResolvedValueOnce({ count: 1 })
     }
     fixture.transaction.payment.create.mockResolvedValueOnce(
-        givenStoredPayment({ type, sandbox, collateralReserved: type === 'payout' }),
+        givenStoredPayment({
+            amount: BigInt(input.amount),
+            type,
+            sandbox,
+            feeAmount: type === 'collection' ? application.collectionFee : application.payoutFee,
+            collateralReserved: type === 'payout',
+        }),
     )
     fixture.transaction.transaction.create.mockImplementationOnce(async ({ data }) => data)
     fixture.transaction.outboxJob.create.mockResolvedValueOnce({})
@@ -135,8 +191,8 @@ export function givenAcceptedCreation(type: PaymentType, sandbox = false) {
 }
 
 export function expectNoPaymentWrites(transaction: ReturnType<typeof givenPaymentRepository>['transaction']) {
-    expect(transaction.partner.update.mock.calls).toStrictEqual([])
-    expect(transaction.partner.updateMany.mock.calls).toStrictEqual([])
+    expect(transaction.application.update.mock.calls).toStrictEqual([])
+    expect(transaction.application.updateMany.mock.calls).toStrictEqual([])
     expect(transaction.payment.create.mock.calls).toStrictEqual([])
     expect(transaction.payment.update.mock.calls).toStrictEqual([])
     expect(transaction.transaction.create.mock.calls).toStrictEqual([])

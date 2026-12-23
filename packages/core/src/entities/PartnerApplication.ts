@@ -9,7 +9,7 @@ export type PartnerApplication = {
     createdAt: Date
 }
 
-export type UpdatePartnerApplication = {
+export type UpdatePartnerApplication = UpdatePartnerApplicationWebhookConfiguration & {
     name?: string
     active?: boolean
 }
@@ -18,19 +18,26 @@ export type PartnerApplicationConfig = PartnerApplication & {
     collectionWebhookUrl: string | null
     payoutWebhookUrl: string | null
     webhookSecretConfigured: boolean
-    collateral: string
-    reservedCollateral: string
+    collateral: number
+    reservedCollateral: number
     currency: 'ZMW'
+    collectionFee: number
+    payoutFee: number
 }
 
 export type UpdatePartnerApplicationWebhookConfiguration = {
+    webhookUrl?: string | null
     collectionWebhookUrl?: string | null
     payoutWebhookUrl?: string | null
     webhookSecret?: string
 }
 
 export interface PartnerApplicationRepository {
-    create(application: PartnerApplication, apiKey: PartnerApiKey): Promise<PartnerApplication>
+    create(
+        application: PartnerApplication,
+        apiKey: PartnerApiKey,
+        configuration?: UpdatePartnerApplicationWebhookConfiguration,
+    ): Promise<PartnerApplication>
     get(context: ApplicationContext): Promise<PartnerApplication | null>
     list(partnerId: string, limit: number, cursor?: PartnerCursor): Promise<PartnerApplication[]>
     update(context: ApplicationContext, input: UpdatePartnerApplication): Promise<PartnerApplication>

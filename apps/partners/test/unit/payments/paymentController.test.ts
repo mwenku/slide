@@ -11,6 +11,7 @@ import { NotFoundError, ValidationError } from '@slide/core'
 import 'reflect-metadata'
 import type { ApplicationRequest } from '../../../src/auth'
 import { ApplicationGuard } from '../../../src/auth'
+import type { PaymentProviders } from '../../../src/clients/paymentProviders'
 import { PaymentController } from '../../../src/handlers/payments/paymentController'
 import type { PrismaPaymentRepository } from '../../../src/repositories/paymentRepository'
 import {
@@ -41,7 +42,10 @@ function givenPaymentController() {
         headers: { 'x-api-key': 'runtime-key', 'idempotency-key': 'payment-key-123' },
         socket: { remoteAddress: '127.0.0.1' },
     } as unknown as ApplicationRequest
-    const controller = new PaymentController(repository as unknown as PrismaPaymentRepository, providers)
+    const controller = new PaymentController(
+        repository as unknown as PrismaPaymentRepository,
+        providers as unknown as PaymentProviders,
+    )
     return { controller, repository, providers, request }
 }
 
@@ -176,7 +180,7 @@ describe.each([
                 ],
             ],
         })
-        expect(providers.get.mock.calls).toStrictEqual([['airtel']])
+        expect(providers.get.mock.calls).toStrictEqual([['airtel', type]])
         expectPaymentHttpProviderCalls(provider)
     })
 
@@ -343,7 +347,7 @@ describe('PaymentController transactions', () => {
 
         await expect(controller.getTransaction(request, transaction.id)).resolves.toStrictEqual({
             message: 'Ok',
-            data: { transaction },
+            data: { transaction: transaction },
         })
         expectPaymentHttpRepositoryCalls(repository, { getTransaction: [[request.applicationId, transaction.id]] })
         expect(providers.get.mock.calls).toStrictEqual([])

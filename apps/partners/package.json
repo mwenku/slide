@@ -4,7 +4,6 @@
     "private": true,
     "scripts": {
         "start": "node -r ts-node/register src/main.ts",
-        "docs:generate": "node -r ts-node/register scripts/generateApiDocs.ts",
         "dev": "nodemon --watch src --watch utils --watch zod-schemas.ts --watch ../../packages/core/src --ext ts,json --exec \"node --env-file-if-exists=.env -r ts-node/register src/main.ts\"",
         "db:generate": "prisma generate",
         "db:migrate": "prisma migrate deploy"

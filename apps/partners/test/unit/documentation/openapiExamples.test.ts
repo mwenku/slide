@@ -47,16 +47,24 @@ describe('OpenAPI request examples', () => {
             changes: { webhookSecret: 'fixture' },
             message: 'Too small: expected string to have >=32 characters',
         },
-        { operationId: 'postCollection', changes: { amount: 0 }, message: 'Too small: expected number to be >0' },
-        { operationId: 'postPayout', changes: { amount: 0 }, message: 'Too small: expected number to be >0' },
         {
             operationId: 'postCollection',
-            changes: { phoneNumber: 'string' },
+            changes: { amount: 10.5 },
+            message: 'Invalid input: expected int, received number',
+        },
+        {
+            operationId: 'postPayout',
+            changes: { amount: 10.5 },
+            message: 'Invalid input: expected int, received number',
+        },
+        {
+            operationId: 'postCollection',
+            changes: { phoneNumber: 'invalid-phone' },
             message: 'Invalid string: must match pattern /^\\+260\\d{9}$/',
         },
         {
             operationId: 'postPayout',
-            changes: { phoneNumber: 'string' },
+            changes: { phoneNumber: 'invalid-phone' },
             message: 'Invalid string: must match pattern /^\\+260\\d{9}$/',
         },
     ])('rejects invalid changes to the $operationId example', ({ operationId, changes, message }) => {
@@ -96,6 +104,18 @@ describe('OpenAPI request examples', () => {
             })
         }
     })
+
+    it.each(['postPaymentReconciliation', 'postPaymentSubmissionRetry', 'postWebhookDeliveryRetry'])(
+        'does not advertise a body that can alter financial outcomes through %s',
+        (operationId) => {
+            const operation = givenOpenApiOperation(operationId)
+            const contract = givenOpenApiEndpointSchema(operationId)
+
+            expect(operation.requestBody).toBeUndefined()
+            expect(contract.body.safeParse({}).success).toBe(true)
+            expect(contract.body.safeParse({ status: 'successful' }).success).toBe(false)
+        },
+    )
 
     it('keeps administrative examples out of the public document', () => {
         const publicOperations = givenOpenApiOperations(createOpenApiDocument())

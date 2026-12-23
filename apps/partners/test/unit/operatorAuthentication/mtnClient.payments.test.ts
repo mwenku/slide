@@ -1,5 +1,5 @@
 import { ApplicationError, ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '@slide/core'
-import { MtnClient, type MtnPaymentInput } from '../../../src/clients/mtnClient'
+import { MtnClient, type MtnPaymentInput } from '../../../src/clients/mtn/mtnClient'
 import { logger } from '../../../src/logger'
 import { givenMtnClient, givenMtnClientParams, givenMtnTokenResponse } from './givenMtnClient'
 import { givenOperatorTokenStream } from './givenOperatorToken'

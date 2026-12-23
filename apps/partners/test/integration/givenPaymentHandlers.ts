@@ -59,20 +59,9 @@ export async function givenPaymentHandlerApplication(fixture: PartnerApp, collat
     const { application, apiKey } = await givenPartnerApplication(fixture, partnerApiKey)
     const context: ApplicationContext = { partnerId: partner.id, applicationId: application.id }
     if (collateral > 0) {
-        const funding = await givenPartnerApplication(fixture, partnerApiKey, 'Funding')
-        const payment = await givenPaymentHandlerSeed(
-            fixture,
-            { ...context, applicationId: funding.application.id },
-            'collection',
-            givenPaymentHandlerInput({ amount: collateral, reference: 'collateral-funding' }),
-        )
-        await fixture.payments.applyProviderNotification({
-            paymentId: payment.id,
-            operator: payment.operator,
-            reference: `funding-${payment.id}`,
-            amount: payment.amount,
-            currency: payment.currency,
-            status: 'successful',
+        await fixture.database.application.update({
+            where: { id: application.id },
+            data: { collateral: BigInt(collateral) },
         })
     }
     return {
@@ -165,11 +154,20 @@ export function expectPaymentHandlerResponse(
 }
 
 export function givenPaymentHandlerResponse(payment: PaymentRecord) {
-    return { ...payment, createdAt: payment.createdAt.toISOString(), updatedAt: payment.updatedAt.toISOString() }
+    return {
+        ...payment,
+        createdAt: payment.createdAt.toISOString(),
+        updatedAt: payment.updatedAt.toISOString(),
+    }
 }
 
 export function givenTransactionHandlerResponse(transaction: Transaction) {
-    return { ...transaction, amount: Number(transaction.amount), createdAt: transaction.createdAt.toISOString() }
+    return {
+        ...transaction,
+        amount: Number(transaction.amount),
+        feeAmount: Number(transaction.feeAmount),
+        createdAt: transaction.createdAt.toISOString(),
+    }
 }
 
 export function givenPaymentHandlerCursor(record: { id: string; createdAt: string }) {
@@ -239,6 +237,8 @@ export async function expectPaymentHandlerCreation(
                 id: expect.stringMatching(paymentIdentifierPattern),
                 type,
                 status: 'created',
+                feeAmount: 0,
+                feeApplied: false,
                 providerReference: null,
                 sandbox: true,
                 createdAt: expect.stringMatching(paymentTimestampPattern),
@@ -256,6 +256,7 @@ export async function expectPaymentHandlerCreation(
     expect(storedPayment).toStrictEqual({
         ...payment,
         amount: BigInt(input.amount),
+        feeAmount: 0n,
         createdAt: new Date(payment.createdAt),
         updatedAt: new Date(payment.updatedAt),
         idempotencyKey,
@@ -271,6 +272,7 @@ export async function expectPaymentHandlerCreation(
             paymentId: payment.id,
             type,
             amount: BigInt(input.amount),
+            feeAmount: 0n,
             currency: input.currency,
             reference: input.reference,
             operator: input.operator,
@@ -308,14 +310,14 @@ export async function expectPaymentHandlerCreation(
     const reservation = type === 'payout' ? BigInt(input.amount) : 0n
     expect(state).toStrictEqual({
         ...previousState,
-        partners: previousState.partners.map((partner) =>
-            partner.id === context.partnerId
+        applications: previousState.applications.map((application) =>
+            application.id === context.applicationId
                 ? {
-                      ...partner,
-                      collateral: partner.collateral - reservation,
-                      reservedCollateral: partner.reservedCollateral + reservation,
+                      ...application,
+                      collateral: application.collateral - reservation,
+                      reservedCollateral: application.reservedCollateral + reservation,
                   }
-                : partner,
+                : application,
         ),
         payments: [...previousState.payments, storedPayment].sort(comparePaymentIdentifiers),
         transactions: [...previousState.transactions, ...transactions].sort(comparePaymentIdentifiers),

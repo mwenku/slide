@@ -1,0 +1,216 @@
+type JsonSchema = Record<string, unknown> | boolean
+type Content = Record<string, { schema: JsonSchema }>
+type Security = Record<string, string[]>[]
+type Parameter = { name: string; in: string; required?: boolean; description?: string; schema: JsonSchema }
+type Response = {
+    description: string
+    content?: Content
+    headers?: Record<string, { description?: string; schema: JsonSchema }>
+}
+type Operation = {
+    operationId: string
+    summary: string
+    description?: string
+    tags?: string[]
+    security?: Security
+    parameters?: Parameter[]
+    requestBody?: { required?: boolean; description?: string; content: Content }
+    responses: Record<string, Response>
+}
+export type PublicApiDocument = {
+    openapi: string
+    info: { title: string; version: string; description?: string }
+    servers: { url: string }[]
+    tags?: { name: string; description?: string }[]
+    security?: Security
+    paths: Record<string, Record<string, Operation>>
+    components: {
+        securitySchemes: Record<string, { type: string; in: string; name: string; description?: string }>
+        schemas: Record<string, JsonSchema>
+    }
+}
+export type DocumentationSettings = {
+    siteUrl: string
+    apiUrl: string
+    onboardingContact: string
+}
+export type DocumentationPage = { id: string; slug: string; title: string }
+
+const sandboxApiUrl = 'https://slideapi-partners-staging.up.railway.app/v1'
+
+function documentationUrl(value: string, name: string) {
+    let url: URL
+    try {
+        url = new URL(value)
+    } catch {
+        throw new Error(`Invalid documentation URL: ${name}`)
+    }
+    if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        /\s/.test(value)
+    ) {
+        throw new Error(`Invalid documentation URL: ${name}`)
+    }
+    return url
+}
+
+export function getDocumentationSettings(environment: Record<string, string | undefined> = {}): DocumentationSettings {
+    const siteUrl = documentationUrl(environment.DOCS_SITE_URL ?? 'http://localhost:3000', 'DOCS_SITE_URL').origin
+    const apiUrl = documentationUrl(environment.DOCS_API_URL ?? sandboxApiUrl, 'DOCS_API_URL').href.replace(/\/+$/, '')
+    const onboardingContact = environment.DOCS_ONBOARDING_CONTACT ?? 'your Slide team'
+    if (!onboardingContact.trim() || /[\r\n]/.test(onboardingContact)) {
+        throw new Error('Onboarding contact must be a nonempty single-line value')
+    }
+    return { siteUrl, apiUrl, onboardingContact }
+}
+
+function markdownText(value: string) {
+    return value
+        .replace(/\s+/g, ' ')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/[\\`*_[\]#!|]/g, '\\$&')
+}
+
+export function prepareGuide(
+    source: string,
+    settings: DocumentationSettings,
+    page: DocumentationPage = { id: 'getting-started', slug: '/', title: 'Getting started' },
+) {
+    if (!source.trim()) throw new Error('Documentation guide is empty')
+    const replacements: Record<string, string> = {
+        ONBOARDING_CONTACT: markdownText(settings.onboardingContact),
+        API_BASE_URL: documentationUrl(settings.apiUrl, 'DOCS_API_URL').href.replace(/\/+$/, ''),
+    }
+    const guide = source.replace(/\[(ONBOARDING_CONTACT|API_BASE_URL)\]/g, (_, name: string) => replacements[name])
+    return `---\nid: ${page.id}\nslug: ${page.slug}\ntitle: ${JSON.stringify(page.title)}\n---\n\n${guide.trimEnd()}\n`
+}
+
+function invalidDocument(): never {
+    throw new Error('Invalid public OpenAPI document')
+}
+
+function object(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidDocument()
+    return value as Record<string, unknown>
+}
+
+function validateSchema(value: unknown) {
+    if (typeof value === 'boolean') return
+    object(value)
+}
+
+function validateContent(value: unknown) {
+    const content = object(value)
+    if (!Object.keys(content).length) invalidDocument()
+    for (const media of Object.values(content)) validateSchema(object(media).schema)
+}
+
+function validateSecurity(value: unknown, schemes: Record<string, unknown>) {
+    if (value === undefined) return
+    if (!Array.isArray(value)) return invalidDocument()
+    for (const requirement of value) {
+        for (const [name, scopes] of Object.entries(object(requirement))) {
+            rejectInternalDocumentation(name)
+            if (!Object.hasOwn(schemes, name) || !Array.isArray(scopes) || scopes.length) invalidDocument()
+        }
+    }
+}
+
+function rejectInternalDocumentation(value: string) {
+    if (!/admin|provider/i.test(value) && !/^\/webhooks(?:\/|$)/i.test(value)) return
+    throw new Error('Partner OpenAPI document must not contain administration or provider callback operations')
+}
+
+export function assertPublicDocument(value: unknown): asserts value is PublicApiDocument {
+    const document = object(value)
+    const info = object(document.info)
+    const components = object(document.components)
+    const schemes = object(components.securitySchemes)
+    const schemas = object(components.schemas)
+    if (
+        typeof document.openapi !== 'string' ||
+        !document.openapi.startsWith('3.') ||
+        typeof info.title !== 'string' ||
+        !info.title.trim() ||
+        typeof info.version !== 'string' ||
+        !Array.isArray(document.servers) ||
+        !document.servers.length ||
+        !Object.hasOwn(schemas, 'ApiError')
+    )
+        invalidDocument()
+    for (const server of document.servers) {
+        const url = object(server).url
+        if (typeof url !== 'string') return invalidDocument()
+        documentationUrl(url, 'OpenAPI server')
+    }
+    for (const [name, value] of Object.entries(schemes)) {
+        rejectInternalDocumentation(name)
+        const scheme = object(value)
+        if (
+            !['partnerApiKey', 'applicationApiKey'].includes(name) ||
+            scheme.type !== 'apiKey' ||
+            scheme.in !== 'header' ||
+            scheme.name !== 'X-Api-Key'
+        )
+            invalidDocument()
+    }
+    for (const [name, schema] of Object.entries(schemas)) {
+        rejectInternalDocumentation(name)
+        validateSchema(schema)
+    }
+    validateSecurity(document.security, schemes)
+    if (document.tags !== undefined && !Array.isArray(document.tags)) invalidDocument()
+    for (const value of (document.tags ?? []) as unknown[]) {
+        const name = object(value).name
+        if (typeof name !== 'string') return invalidDocument()
+        rejectInternalDocumentation(name)
+    }
+    const paths = object(document.paths)
+    if (!Object.keys(paths).length) invalidDocument()
+    for (const [path, value] of Object.entries(paths)) {
+        if (!path.startsWith('/')) invalidDocument()
+        rejectInternalDocumentation(decodeURIComponent(path))
+        const methods = object(value)
+        if (!Object.keys(methods).length) invalidDocument()
+        for (const [method, value] of Object.entries(methods)) {
+            if (!['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'].includes(method))
+                invalidDocument()
+            const operation = object(value)
+            if (typeof operation.operationId !== 'string' || typeof operation.summary !== 'string') invalidDocument()
+            rejectInternalDocumentation(operation.operationId as string)
+            if (operation.tags !== undefined && !Array.isArray(operation.tags)) invalidDocument()
+            for (const tag of (operation.tags ?? []) as unknown[]) {
+                if (typeof tag !== 'string') return invalidDocument()
+                rejectInternalDocumentation(tag)
+            }
+            validateSecurity(operation.security, schemes)
+            if (operation.parameters !== undefined && !Array.isArray(operation.parameters)) invalidDocument()
+            for (const value of (operation.parameters ?? []) as unknown[]) {
+                const parameter = object(value)
+                if (
+                    typeof parameter.name !== 'string' ||
+                    !['path', 'query', 'header', 'cookie'].includes(String(parameter.in))
+                )
+                    invalidDocument()
+                validateSchema(parameter.schema)
+            }
+            if (operation.requestBody !== undefined) validateContent(object(operation.requestBody).content)
+            const responses = object(operation.responses)
+            if (!Object.keys(responses).length) invalidDocument()
+            for (const value of Object.values(responses)) {
+                const response = object(value)
+                if (typeof response.description !== 'string') invalidDocument()
+                if (response.content !== undefined) validateContent(response.content)
+                if (response.headers !== undefined) {
+                    for (const header of Object.values(object(response.headers))) validateSchema(object(header).schema)
+                }
+            }
+        }
+    }
+}

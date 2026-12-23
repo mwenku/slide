@@ -50,6 +50,8 @@ async function givenPayment(
         id: expect.any(String),
         type,
         status: 'created',
+        feeAmount: 0,
+        feeApplied: false,
         providerReference: null,
         sandbox: false,
         createdAt: expect.any(Date),
@@ -83,20 +85,21 @@ async function givenFundedPaymentApplication(amount = 5000) {
 }
 
 async function getPaymentState() {
-    const [partners, payments, transactions, jobs, audits] = await Promise.all([
+    const [partners, applications, payments, transactions, jobs, audits] = await Promise.all([
         fixture.database.partner.findMany({ orderBy: { id: 'asc' } }),
+        fixture.database.application.findMany({ orderBy: { id: 'asc' } }),
         fixture.database.payment.findMany({ orderBy: { id: 'asc' } }),
         fixture.database.transaction.findMany({ orderBy: { id: 'asc' } }),
         fixture.database.outboxJob.findMany({ orderBy: { id: 'asc' } }),
         fixture.database.auditLog.findMany({ orderBy: { id: 'asc' } }),
     ])
-    return { partners, payments, transactions, jobs, audits }
+    return { partners, applications, payments, transactions, jobs, audits }
 }
 
 async function expectCollateral(context: ApplicationContext, collateral: bigint, reservedCollateral: bigint) {
     await expect(
-        fixture.database.partner.findUniqueOrThrow({
-            where: { id: context.partnerId },
+        fixture.database.application.findUniqueOrThrow({
+            where: { id: context.applicationId, partnerId: context.partnerId },
             select: { collateral: true, reservedCollateral: true },
         }),
     ).resolves.toStrictEqual({ collateral, reservedCollateral })
@@ -106,9 +109,14 @@ async function expectPaymentFlags(payment: PaymentRecord, collateralReserved: bo
     await expect(
         fixture.database.payment.findUniqueOrThrow({
             where: { id: payment.id },
-            select: { status: true, collateralReserved: true, collateralApplied: true },
+            select: { status: true, collateralReserved: true, collateralApplied: true, feeApplied: true },
         }),
-    ).resolves.toStrictEqual({ status: payment.status, collateralReserved, collateralApplied })
+    ).resolves.toStrictEqual({
+        status: payment.status,
+        collateralReserved,
+        collateralApplied,
+        feeApplied: collateralApplied,
+    })
 }
 
 async function expectPaymentActivity(payment: PaymentRecord, actions: string[]) {
@@ -125,6 +133,7 @@ async function expectPaymentActivity(payment: PaymentRecord, actions: string[]) 
             applicationId: payment.applicationId,
             type: payment.type,
             amount: BigInt(payment.amount),
+            feeAmount: BigInt(payment.feeAmount),
             currency: payment.currency,
             reference: payment.reference,
             operator: payment.operator,
@@ -161,7 +170,11 @@ async function expectPaymentActivity(payment: PaymentRecord, actions: string[]) 
 }
 
 function paymentResponse(payment: PaymentRecord) {
-    return { ...payment, createdAt: payment.createdAt.toISOString(), updatedAt: payment.updatedAt.toISOString() }
+    return {
+        ...payment,
+        createdAt: payment.createdAt.toISOString(),
+        updatedAt: payment.updatedAt.toISOString(),
+    }
 }
 
 async function expectHttp(response: ReturnType<PartnerApp['request']>, status: number, body: unknown) {
@@ -221,6 +234,7 @@ describe('payments with PostgreSQL', () => {
         expect(settled).toStrictEqual({
             ...payment,
             status: 'successful',
+            feeApplied: true,
             providerReference: notification.reference,
             updatedAt: expect.any(Date),
         })
@@ -279,6 +293,7 @@ describe('payments with PostgreSQL', () => {
         expect(settled).toStrictEqual({
             ...payment,
             status: 'successful',
+            feeApplied: true,
             providerReference: notification.reference,
             updatedAt: expect.any(Date),
         })
@@ -518,6 +533,12 @@ describe('payments with PostgreSQL', () => {
                 'Other checkout',
             )
             const otherContext = { partnerId: account.context.partnerId, applicationId: application.id }
+            if (type === 'payout') {
+                await fixture.database.application.update({
+                    where: { id: application.id },
+                    data: { collateral: 5000n },
+                })
+            }
             const payment = await givenPayment(
                 account.context,
                 type,
@@ -539,6 +560,7 @@ describe('payments with PostgreSQL', () => {
             const transactionResponses = transactions.map((transaction) => ({
                 ...transaction,
                 amount: Number(transaction.amount),
+                feeAmount: Number(transaction.feeAmount),
                 createdAt: transaction.createdAt.toISOString(),
             }))
 
@@ -581,6 +603,7 @@ describe('payments with PostgreSQL', () => {
                         transaction: {
                             ...transaction,
                             amount: payment.amount,
+                            feeAmount: payment.feeAmount,
                             createdAt: transaction.createdAt.toISOString(),
                         },
                     },

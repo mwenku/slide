@@ -14,6 +14,7 @@ export async function postCollection(
     const idempotencyKey = validateInput(IdempotencyKey, idempotencyKeyValue)
     const requestDigest = digestPaymentRequest('collection', input)
     const existing = await repository.findByIdempotency(context.applicationId, 'collection', idempotencyKey)
+
     if (existing && existing.requestDigest !== requestDigest) {
         logger.warn({
             message: 'Collection rejected for idempotency conflict',
@@ -23,6 +24,7 @@ export async function postCollection(
         })
         throw new ConflictError('Idempotency key is already used for different payment instructions')
     }
+
     if (existing) {
         logger.log({
             message: 'Replaying existing collection',
@@ -32,13 +34,16 @@ export async function postCollection(
         })
         return successResponse({ collection: existing.payment })
     }
-    const provider = providers.get(input.operator)
+
+    const provider = providers.get(input.operator, 'collection')
+
     logger.log({
         message: 'Creating new collection submission',
         partnerId: context.partnerId,
         applicationId: context.applicationId,
         type: 'collection',
     })
+
     const collection = await repository.create(
         context,
         'collection',

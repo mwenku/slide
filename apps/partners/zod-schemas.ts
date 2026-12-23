@@ -67,24 +67,46 @@ const webhookUrl = z
 
 export const PartnerApplicationParams = z.object({ appId: z.uuid() }).strict()
 export const GetPartnerApplicationsQueryParams = GetAdminPartnersQueryParams
-export const CreatePartnerApplicationRequest = z.object({ name: applicationName }).strict()
+const webhookConfigurationFields = {
+    webhookUrl: webhookUrl.nullable().optional(),
+    collectionWebhookUrl: webhookUrl.nullable().optional(),
+    payoutWebhookUrl: webhookUrl.nullable().optional(),
+    webhookSecret: z.string().min(32).max(256).optional(),
+}
+const webhookUrlCombination = {
+    message: 'webhookUrl cannot be combined with collectionWebhookUrl or payoutWebhookUrl',
+    path: ['webhookUrl'],
+}
+function hasSeparateWebhookUrls(input: {
+    webhookUrl?: string | null
+    collectionWebhookUrl?: string | null
+    payoutWebhookUrl?: string | null
+}) {
+    return (
+        input.webhookUrl === undefined ||
+        (input.collectionWebhookUrl === undefined && input.payoutWebhookUrl === undefined)
+    )
+}
+export const CreatePartnerApplicationRequest = z
+    .object({ name: applicationName, ...webhookConfigurationFields })
+    .strict()
+    .refine(hasSeparateWebhookUrls, webhookUrlCombination)
 export const PatchPartnerApplicationRequest = z
     .object({
         name: applicationName.optional(),
         active: z.boolean().optional(),
+        ...webhookConfigurationFields,
     })
     .strict()
+    .refine(hasSeparateWebhookUrls, webhookUrlCombination)
     .refine((input) => Object.values(input).some((value) => value !== undefined), {
         message: 'At least one field is required',
     })
 
 export const PatchPartnerApplicationWebhookConfigurationRequest = z
-    .object({
-        collectionWebhookUrl: webhookUrl.nullable().optional(),
-        payoutWebhookUrl: webhookUrl.nullable().optional(),
-        webhookSecret: z.string().min(32).max(256).optional(),
-    })
+    .object(webhookConfigurationFields)
     .strict()
+    .refine(hasSeparateWebhookUrls, webhookUrlCombination)
     .refine((input) => Object.values(input).some((value) => value !== undefined), {
         message: 'At least one field is required',
     })
@@ -94,13 +116,18 @@ export const createPaymentSchema = z
         amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
         currency: z.literal('ZMW'),
         reference: z.string().trim().min(1).max(100),
-        phoneNumber: z.string().regex(/^\+260\d{9}$/),
+        phoneNumber: z
+            .string()
+            .length(13)
+            .regex(/^\+260\d{9}$/),
         operator: z.enum(['airtel', 'mtn']),
     })
     .strict()
 
 export const PaymentParams = z.object({ paymentId: z.uuid() }).strict()
 export const TransactionParams = z.object({ transactionId: z.uuid() }).strict()
+export const RecoveryJobParams = z.object({ jobId: z.uuid() }).strict()
+export const GetRecoveryJobsQueryParams = GetAdminPartnersQueryParams
 export const UserInfoParams = z
     .object({
         phoneNumber: z
@@ -144,6 +171,7 @@ export const ProviderWebhookRawBodySchema = z.instanceof(Uint8Array).optional()
 
 export const ProviderRequestSchema = createPaymentSchema
     .extend({
+        amount: ProviderNotificationSchema.shape.amount,
         paymentId: ProviderNotificationSchema.shape.paymentId,
     })
     .strict()
@@ -165,16 +193,15 @@ const partnerApplicationSchema = partnerSchema.omit({ email: true }).extend({
     partnerId: AdminPartnerParams.shape.partnerId,
 })
 
-const moneyStringSchema = z
-    .string()
-    .regex(/^(0|[1-9]\d*)$/)
-    .refine((value) => value === value.trim())
+const moneySchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const partnerApplicationConfigSchema = partnerApplicationSchema.extend({
     collectionWebhookUrl: PatchPartnerApplicationWebhookConfigurationRequest.shape.collectionWebhookUrl.unwrap(),
     payoutWebhookUrl: PatchPartnerApplicationWebhookConfigurationRequest.shape.payoutWebhookUrl.unwrap(),
     webhookSecretConfigured: z.boolean(),
-    collateral: moneyStringSchema,
-    reservedCollateral: moneyStringSchema,
+    collateral: moneySchema,
+    reservedCollateral: moneySchema,
+    collectionFee: moneySchema,
+    payoutFee: moneySchema,
     currency: ProviderNotificationSchema.shape.currency,
 })
 
@@ -187,7 +214,9 @@ export const PaymentSchema = z
         applicationId: PartnerApplicationParams.shape.appId,
         type: z.enum(['collection', 'payout']),
         status: z.enum(['created', ...ProviderNotificationSchema.shape.status.options]),
-        amount: ProviderNotificationSchema.shape.amount,
+        amount: createPaymentSchema.shape.amount,
+        feeAmount: moneySchema,
+        feeApplied: z.boolean(),
         currency: ProviderNotificationSchema.shape.currency,
         reference: z.string().min(1).max(100),
         phoneNumber: z
@@ -216,6 +245,7 @@ const transactionSchema = PaymentSchema.pick({
 }).extend({
     id: TransactionParams.shape.transactionId,
     paymentId: PaymentParams.shape.paymentId,
+    feeAmount: PaymentSchema.shape.feeAmount,
 })
 
 function responseSchema<Data extends z.ZodRawShape>(data: Data) {
@@ -230,7 +260,22 @@ export const PartnerApplicationResponseSchema = responseSchema({ application: pa
 export const CreatePartnerApplicationResponseSchema = responseSchema({
     application: partnerApplicationSchema,
     apiKey: ApiKeySchema,
+    webhookSecret: z.string().min(32).max(256).optional(),
 })
+export const RecoveryJobSchema = z
+    .object({
+        id: RecoveryJobParams.shape.jobId,
+        paymentId: PaymentParams.shape.paymentId,
+        type: z.enum(['submitPayment', 'deliverWebhook']),
+        status: z.enum(['queued', 'processing', 'completed', 'dead']),
+        attempts: z.number().int().nonnegative(),
+        availableAt: timestampSchema,
+        createdAt: timestampSchema,
+        lastError: z.string().nullable(),
+    })
+    .strict()
+export const RecoveryJobsResponseSchema = responseSchema({ jobs: z.array(RecoveryJobSchema), cursor: cursorSchema })
+export const RecoveryJobResponseSchema = responseSchema({ job: RecoveryJobSchema })
 export const PartnerApplicationsResponseSchema = responseSchema({
     apps: z.array(partnerApplicationSchema),
     cursor: cursorSchema,
@@ -350,6 +395,9 @@ export const MtnApiUserIdSchema = z
             ),
     })
     .strict()
+
+export const MtnCallbackUrlSchema = webhookUrl
+export const MtnProviderCallbackSchema = z.object({ externalId: MtnApiUserIdSchema.shape.apiUserId })
 export const MtnApiUserRequestSchema = z
     .object({
         providerCallbackHost: z
@@ -415,10 +463,15 @@ export const MtnBasicUserInfoSchema = z.object({
     gender: z.string().optional(),
     status: z.string().optional(),
 })
+export const UserInfoSchema = MtnBasicUserInfoSchema.extend({
+    grade: z.string().optional(),
+    is_barred: z.boolean().optional(),
+    is_pin_set: z.boolean().optional(),
+})
 export const UserInfoResponseSchema = responseSchema({
-    operator: z.literal('mtn'),
-    phoneNumber: z.string().regex(/^260(?:76|96)\d{7}$/),
-    user: MtnBasicUserInfoSchema,
+    operator: z.enum(['mtn', 'airtel']),
+    phoneNumber: z.string().regex(/^260(?:76|96|77|97)\d{7}$/),
+    user: UserInfoSchema,
 })
 export const MtnAccountHolderSchema = z.object({ partyIdType: z.string(), partyId: z.string() }).strict()
 export const MtnPaymentStatusSchema = z

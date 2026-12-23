@@ -25,6 +25,29 @@ const cursorPredicate = {
 }
 
 describe('paymentRecord', () => {
+    it.each([1n, BigInt(Number.MAX_SAFE_INTEGER)])('projects the exact principal %s as integer ngwee', (amount) => {
+        expect(paymentRecord(givenStoredPayment({ amount }))).toStrictEqual(
+            givenPaymentRecord({ amount: Number(amount) }),
+        )
+    })
+
+    it.each([0n, 125n, BigInt(Number.MAX_SAFE_INTEGER)])('projects the exact fee quote %s as ngwee', (feeAmount) => {
+        const payment = givenStoredPayment({ feeAmount, feeApplied: false })
+
+        expect(paymentRecord(payment)).toStrictEqual(givenPaymentRecord({ feeAmount: Number(feeAmount) }))
+    })
+
+    it.each([
+        { amount: -1n },
+        { amount: BigInt(Number.MAX_SAFE_INTEGER) + 1n },
+        { feeAmount: -1n },
+        { feeAmount: BigInt(Number.MAX_SAFE_INTEGER) + 1n },
+    ])('rejects negative or unsafe stored money %j', (changes) => {
+        expect(() => paymentRecord(givenStoredPayment(changes))).toThrow(
+            new Error('Money amount must be nonnegative safe integer ngwee'),
+        )
+    })
+
     it('projects complete public payment fields without internal idempotency or collateral flags', () => {
         const payment = givenStoredPayment({
             status: 'successful',
@@ -179,14 +202,18 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s reads', (type) => {
 })
 
 describe('PrismaPaymentRepository immutable transaction reads', () => {
-    it.each([givenStoredTransaction(), null])(
+    it.each([givenStoredTransaction(), givenStoredTransaction({ feeAmount: 125n }), null])(
         'returns the stored immutable projection or missing transaction %j',
         async (transactionRecord) => {
             const { repository, database, transaction } = givenPaymentRepository()
             database.transaction.findFirst.mockResolvedValueOnce(transactionRecord)
 
             await expect(repository.getTransaction(context.applicationId, transactionId)).resolves.toStrictEqual(
-                transactionRecord && { ...transactionRecord, amount: 1250 },
+                transactionRecord && {
+                    ...transactionRecord,
+                    amount: 1250,
+                    feeAmount: Number(transactionRecord.feeAmount),
+                },
             )
             expect(database.transaction.findFirst.mock.calls).toStrictEqual([
                 [{ where: { id: transactionId, applicationId: context.applicationId } }],
@@ -201,11 +228,11 @@ describe('PrismaPaymentRepository immutable transaction reads', () => {
         'lists immutable transactions by application with cursor %j',
         async (incomingCursor) => {
             const { repository, database, transaction } = givenPaymentRepository()
-            const storedTransaction = givenStoredTransaction({ type: 'payout' })
+            const storedTransaction = givenStoredTransaction({ type: 'payout', feeAmount: 125n })
             database.transaction.findMany.mockResolvedValueOnce([storedTransaction])
 
             await expect(repository.listTransactions(context.applicationId, 21, incomingCursor)).resolves.toStrictEqual(
-                [{ ...storedTransaction, amount: 1250 }],
+                [{ ...storedTransaction, amount: 1250, feeAmount: 125 }],
             )
             expect(database.transaction.findMany.mock.calls).toStrictEqual([
                 [

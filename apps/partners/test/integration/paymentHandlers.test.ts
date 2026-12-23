@@ -68,7 +68,7 @@ describe('payment handlers HTTP integration', () => {
                     { message: 'Idempotency key is already used for different payment instructions' },
                 )
                 expect(await givenPaymentHandlerState(fixture)).toStrictEqual(state)
-                expect(selectProvider.mock.calls).toStrictEqual([[operator]])
+                expect(selectProvider.mock.calls).toStrictEqual([[operator, type]])
                 expectPaymentHandlerProviderUnused(provider)
             },
         )
@@ -97,7 +97,12 @@ describe('payment handlers HTTP integration', () => {
             {
                 name: 'invalid phone number',
                 input: { ...givenPaymentHandlerInput(), phoneNumber: '0971234567' },
-                errors: { phoneNumber: ['Invalid string: must match pattern /^\\+260\\d{9}$/'] },
+                errors: {
+                    phoneNumber: [
+                        'Too small: expected string to have exactly 13 characters',
+                        'Invalid string: must match pattern /^\\+260\\d{9}$/',
+                    ],
+                },
             },
             {
                 name: 'unsupported operator',
@@ -171,7 +176,7 @@ describe('payment handlers HTTP integration', () => {
         )
 
         expect(await givenPaymentHandlerState(fixture)).toStrictEqual(state)
-        expect(selectProvider.mock.calls).toStrictEqual([['mtn']])
+        expect(selectProvider.mock.calls).toStrictEqual([['mtn', 'payout']])
         expectPaymentHandlerProviderUnused(provider)
     })
 

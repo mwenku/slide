@@ -3,12 +3,11 @@ cdk.out/
 coverage/
 dist/
 tmp/
-apps/partners/docs/generated/
 .husky/_/
 .env
 .env.*
 package-lock.json
-apps/docs/.docusaurus/
-apps/docs/.generated/
-apps/docs/build/
-apps/docs/test/unit/fixtures/
+apps/partner-docs/.docusaurus/
+apps/partner-docs/.generated/
+apps/partner-docs/build/
+apps/partner-docs/test/unit/fixtures/

@@ -15,6 +15,10 @@ import { AdminGuard, ApplicationGuard, PartnerGuard } from '../auth'
 import { endpointSchemas } from '../middleware/endpointSchemas'
 
 const summaries: Record<string, string> = {
+    getRecoveryJobs: 'List dead background jobs for developer recovery',
+    postPaymentReconciliation: 'Queue a status enquiry for an unresolved submitted payment',
+    postPaymentSubmissionRetry: 'Resume an unresolved payment that has never been submitted',
+    postWebhookDeliveryRetry: 'Retry a dead partner webhook delivery',
     postAdminPartner: 'Create a partner and its management key',
     getAdminPartners: 'List partners',
     getAdminPartner: 'Get a partner',
@@ -40,11 +44,12 @@ const summaries: Record<string, string> = {
     postMtnProviderCallback: 'Receive an MTN provider callback',
     postAirtelCollectionProviderCallback: 'Receive an Airtel collection callback',
     postAirtelPayoutProviderCallback: 'Receive an Airtel payout callback',
-    getUserInfo: 'Look up an MTN account holder',
+    getUserInfo: 'Look up a supported mobile money account holder',
     getHealth: 'Check service health',
 }
 
 const controllerTags: Record<string, string> = {
+    RecoveryController: 'Administration',
     AdminController: 'Administration',
     PartnerApplicationsController: 'Applications',
     PartnerController: 'Application configuration',
@@ -59,8 +64,9 @@ const tagDescriptions: Record<string, string> = {
     Applications: 'Manage applications and their credentials using a partner management key.',
     'Application configuration': 'Read configuration, configure webhooks, and rotate the current application key.',
     Payments: 'Submit and query collections, payouts, and transaction records with an application key.',
-    'Provider notifications': 'Receive provider callbacks. Provider authentication and parsing are not configured yet.',
-    Users: 'Look up supported MTN account holders using an application key.',
+    'Provider notifications':
+        'Receive provider callback hints and verify their outcome through authenticated, product-specific status enquiries.',
+    Users: 'Look up supported MTN and Airtel account holders using an application key.',
     Health: 'Check whether the service is responding.',
 }
 
@@ -92,6 +98,8 @@ const pathParameterExamples: Record<string, string> = {
     collectionId: '30000000-0000-4000-8000-000000000001',
     payoutId: '30000000-0000-4000-8000-000000000002',
     transactionId: '40000000-0000-4000-8000-000000000001',
+    paymentId: '30000000-0000-4000-8000-000000000001',
+    jobId: '50000000-0000-4000-8000-000000000001',
     phoneNumber: '+260961234567',
 }
 
@@ -224,32 +232,32 @@ function operation(controller: Function, handler: Function, method: string) {
         ...(schema.rawBody
             ? {
                   description:
-                      'Provider-specific JSON and authentication are delegated to the provider adapter. The adapters are not configured yet; this endpoint currently returns 503.',
+                      'Provider callbacks are hints only. The configured adapter verifies the known payment through an authenticated status enquiry before updating balances. An unavailable operator returns 503.',
               }
             : {}),
         ...(handler.name === 'postCollection' || handler.name === 'postPayout'
             ? {
                   description:
-                      'Amounts are positive integers. Reuse the Idempotency-Key for identical instructions to replay an existing payment; different instructions return 409. New submissions currently return 503 because provider adapters are not configured. A 200 response records submission, not final settlement.',
+                      'Amounts are positive integer ngwee numbers: 1050 represents ZMW 10.50. Responses and outgoing webhooks use the same integer unit. Monetary strings and fractional values are rejected. Reuse the Idempotency-Key for identical instructions; different instructions return 409. A 200 response records acceptance, not final settlement. Fees are quoted per application and charged only on success. Payouts reserve principal and fee from the application balance. An unavailable operator returns 503.',
               }
             : {}),
         ...(handler.name === 'getUserInfo'
             ? {
                   description:
-                      'Accepts Zambian MTN numbers beginning with 26076 or 26096, with an optional leading +. Other prefixes return 400. Requires configured MTN Collection credentials.',
+                      'Accepts Zambian MTN numbers beginning with 26076 or 26096 and Airtel numbers beginning with 26077 or 26097, with an optional leading +. Other prefixes return 400. Requires configured lookup credentials for the selected operator.',
               }
             : {}),
         ...(handler.name === 'patchPartnerConfig'
             ? {
                   description:
-                      'Provide at least one field. Webhook URLs must use HTTPS without credentials or fragments. Set a URL to null to clear it. Configuring a URL requires a new or previously stored secret. webhookSecret is write-only; responses report webhookSecretConfigured. Collateral values are decimal strings.',
+                      'Provide at least one field. webhookUrl configures both event destinations; use it separately from collectionWebhookUrl and payoutWebhookUrl. URLs require public HTTPS destinations without credentials or fragments; null clears a URL. Configuring a URL requires a new or stored secret. webhookSecret is write-only. Balances and configured fees are integer ngwee numbers and belong to this application.',
               }
             : {}),
         responses,
     }
 }
 
-export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', includeAdministration = false) {
+export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', includeInternalOperations = false) {
     const paths: Record<string, Record<string, ReturnType<typeof operation>>> = {}
     const controllers: Function[] = Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule)
     for (const controller of controllers) {
@@ -260,8 +268,9 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', in
             const method = RequestMethod[requestMethod].toLowerCase()
             const documentedOperation = operation(controller, handler, method)
             if (
-                !includeAdministration &&
-                documentedOperation.security.some((requirement) => 'adminBearer' in requirement)
+                !includeInternalOperations &&
+                (documentedOperation.security.some((requirement) => 'adminBearer' in requirement) ||
+                    controllerTags[controller.name] === 'Provider notifications')
             ) {
                 continue
             }
@@ -282,16 +291,18 @@ export function createOpenApiDocument(serverUrl = 'http://localhost:3000/v1', in
         info: {
             title: 'Slide Partners API',
             version: '0.1.0',
-            description: `${includeAdministration ? 'Partner administration, applications' : 'Applications'}, collections, payouts, transactions, and account-holder lookup. ${includeAdministration ? 'Administrative requests use a bearer credential; partner' : 'Partner'} and application keys use X-Api-Key with separate scopes. Requests and responses follow the runtime Zod contracts. Custom validation refinements remain authoritative. Lists use an opaque cursor and omit it on the last page. API keys are returned only when issued; store them securely. Payment and provider-notification adapters are currently unavailable, so new payment submissions and incoming notifications return 503.`,
+            description: `${includeInternalOperations ? 'Internal reference for administration, provider callbacks, and partner integrations. Administrative endpoints require a bearer credential. ' : ''}Create applications, collect payments, send payouts, and look up mobile money customers. Send your partner key to manage applications and an application key for payments, balances, webhook settings, and customer lookup. Both keys use X-Api-Key. All amounts, balances, and fees are integer ngwee numbers, never monetary strings: 1050 represents ZMW 10.50. The currency code remains ZMW. Each application has its own funds and payment records. Fees currently default to zero. A 200 payment response confirms acceptance, not settlement: read its status or receive a verified webhook. Use the same idempotency key when retrying unchanged payment instructions.`,
         },
         servers: [{ url: serverUrl }],
-        tags: Object.values(controllerTags)
-            .filter((name) => includeAdministration || name !== 'Administration')
+        tags: [...new Set(Object.values(controllerTags))]
+            .filter(
+                (name) => includeInternalOperations || (name !== 'Administration' && name !== 'Provider notifications'),
+            )
             .map((name) => ({ name, description: tagDescriptions[name] })),
         paths,
         components: {
             securitySchemes: {
-                ...(includeAdministration
+                ...(includeInternalOperations
                     ? {
                           adminBearer: {
                               type: 'http',

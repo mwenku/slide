@@ -1,4 +1,4 @@
-import { MtnClient, type MtnClientParams, type MtnCredentials } from '../../../src/clients/mtnClient'
+import { MtnClient, type MtnClientParams, type MtnCredentials } from '../../../src/clients/mtn/mtnClient'
 import {
     expectMtnAuthenticationUnavailable,
     givenMtnClient,

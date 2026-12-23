@@ -67,8 +67,10 @@ export async function givenWebhookApplication(fixture: PartnerApp) {
                 collectionWebhookUrl: 'https://example.test/collections',
                 payoutWebhookUrl: 'https://example.test/payouts',
                 webhookSecretConfigured: true,
-                collateral: '0',
-                reservedCollateral: '0',
+                collateral: 0,
+                reservedCollateral: 0,
+                collectionFee: 0,
+                payoutFee: 0,
                 currency: 'ZMW',
             },
         },
@@ -130,7 +132,7 @@ export function givenWebhookProvider(fixture: PartnerApp) {
             Parameters<PaymentProvider['parseNotification']>
         >(),
     } satisfies PaymentProvider
-    const get = jest.fn<PaymentProvider, [Operator]>()
+    const get = jest.fn<PaymentProvider, [Operator, PaymentType?]>()
     fixture.providers.get = get
     return { provider, get }
 }
@@ -175,17 +177,18 @@ export async function expectWebhookTransition(
         providerReference: notification.reference,
         collateralReserved: payment.type === 'payout' && !terminal,
         collateralApplied: notification.status === 'successful',
+        feeApplied: notification.status === 'successful',
         updatedAt: expect.any(Date),
     }
-    expect(after.partners).toStrictEqual(
-        before.partners.map((partner) =>
-            partner.id === payment.partnerId ? { ...partner, collateral, reservedCollateral } : partner,
+    expect(after.applications).toStrictEqual(
+        before.applications.map((application) =>
+            application.id === payment.applicationId ? { ...application, collateral, reservedCollateral } : application,
         ),
     )
     expect(after.payments).toStrictEqual(
         before.payments.map((stored) => (stored.id === payment.id ? updatedPayment : stored)),
     )
-    expect(after.applications).toStrictEqual(before.applications)
+    expect(after.partners).toStrictEqual(before.partners)
     expect(after.apiKeys).toStrictEqual(before.apiKeys)
     expect(after.transactions).toStrictEqual(before.transactions)
     expect(after.jobs.filter((job) => job.paymentId !== payment.id)).toStrictEqual(
@@ -214,6 +217,7 @@ export async function expectWebhookTransition(
                     type: `${payment.type}.${notification.status}`,
                     payment: {
                         ...payment,
+                        feeApplied: notification.status === 'successful',
                         status: notification.status,
                         providerReference: notification.reference,
                         createdAt: payment.createdAt.toISOString(),

@@ -1,7 +1,7 @@
 import type { PaymentType } from '@slide/core'
 import { ServiceUnavailableError } from '@slide/core'
 import { Buffer } from 'node:buffer'
-import { MtnClient, type MtnClientParams, type MtnPaymentInput } from '../../../src/clients/mtnClient'
+import { MtnClient, type MtnClientParams, type MtnPaymentInput } from '../../../src/clients/mtn/mtnClient'
 import { expectMtnAuthenticationUnavailable, givenMtnTokenResponse } from './givenMtnClient'
 import {
     expectMtnSandboxProvisioningError,

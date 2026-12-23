@@ -24,6 +24,8 @@ import {
 } from './givenResponse'
 import { paymentOperators, paymentStatuses, paymentTypes } from './payments/givenPayment'
 
+const moneyFields = ['amount', 'feeAmount', 'collateral', 'reservedCollateral', 'collectionFee', 'payoutFee']
+
 describe.each(givenResponseCases())('$name', ({ schema, response }) => {
     it('preserves the complete JSON response', () => {
         expect(schema.parse(response)).toStrictEqual(response)
@@ -52,6 +54,40 @@ describe.each(givenResponseCases())('$name', ({ schema, response }) => {
             false,
         )
     })
+
+    for (const { name, path } of givenResponseFields(response)) {
+        const field = String(path[path.length - 1])
+        if (!moneyFields.includes(field)) {
+            continue
+        }
+        const validAmounts =
+            field === 'amount' ? [1, 1050, Number.MAX_SAFE_INTEGER] : [0, 1, 1050, Number.MAX_SAFE_INTEGER]
+        const invalidAmounts = [
+            '1050',
+            '10.50',
+            -1,
+            0.01,
+            1.5,
+            Number.MAX_SAFE_INTEGER + 1,
+            Infinity,
+            -Infinity,
+            NaN,
+            null,
+        ]
+
+        it.each(validAmounts)(`preserves integer ngwee ${name}: %p`, (amount) => {
+            const changedResponse = givenChangedResponse(response, path, amount)
+
+            expect(schema.parse(changedResponse)).toStrictEqual(changedResponse)
+        })
+
+        it.each(field === 'amount' ? [0, ...invalidAmounts] : invalidAmounts)(
+            `rejects invalid ngwee ${name}: %p`,
+            (amount) => {
+                expect(schema.safeParse(givenChangedResponse(response, path, amount)).success).toBe(false)
+            },
+        )
+    }
 
     for (const { name, path, value } of givenResponseFields(response)) {
         if (path[path.length - 1] !== 'createdAt' && path[path.length - 1] !== 'updatedAt') {
@@ -115,25 +151,6 @@ describe('API key response format', () => {
 })
 
 describe('PartnerApplicationConfigResponseSchema balances and webhooks', () => {
-    it.each(['collateral', 'reservedCollateral'])('validates the complete %s money string', (field) => {
-        for (const value of ['0', '1', '90071992547409911234567890']) {
-            const config = { ...givenResponseRecords().configuration, [field]: value }
-            const response = { message: 'Ok', data: { config } }
-
-            expect(PartnerApplicationConfigResponseSchema.parse(response)).toStrictEqual(response)
-        }
-    })
-
-    it.each(['collateral', 'reservedCollateral'])('rejects invalid %s money values', (field) => {
-        for (const value of ['', '-1', '+1', '1.5', '1e3', ' 1', '1 ', '1\n', '1\r\n', '01', '00', 1, null]) {
-            const config = { ...givenResponseRecords().configuration, [field]: value }
-
-            expect(PartnerApplicationConfigResponseSchema.safeParse({ message: 'Ok', data: { config } }).success).toBe(
-                false,
-            )
-        }
-    })
-
     it('preserves unconfigured webhook values', () => {
         const config = {
             ...givenResponseRecords().configuration,
@@ -172,16 +189,6 @@ describe('PaymentSchema field values', () => {
                 expect(PaymentSchema.parse(payment)).toStrictEqual(payment)
             }
         }
-    })
-
-    it.each([1, Number.MAX_SAFE_INTEGER])('preserves safe positive integer amount %p', (amount) => {
-        const payment = { ...givenResponseRecords().payment, amount }
-
-        expect(PaymentSchema.parse(payment)).toStrictEqual(payment)
-    })
-
-    it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN])('rejects invalid amount %p', (amount) => {
-        expect(PaymentSchema.safeParse({ ...givenResponseRecords().payment, amount }).success).toBe(false)
     })
 
     it.each([null, 'provider-reference'])('preserves nullable provider reference %p', (providerReference) => {

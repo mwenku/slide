@@ -35,7 +35,7 @@ export async function postPayout(
         return successResponse({ payout: existing.payment })
     }
 
-    const provider = providers.get(input.operator)
+    const provider = providers.get(input.operator, 'payout')
     logger.log({
         message: 'Creating new payout submission',
         partnerId: context.partnerId,

@@ -1,5 +1,5 @@
 import { NotFoundError, ServiceUnavailableError, digestApiKey } from '@slide/core'
-import type { MtnBasicUserInfo, MtnClient } from '../../src/clients/mtnClient'
+import type { MtnBasicUserInfo, MtnClient } from '../../src/clients/mtn/mtnClient'
 import type { PartnerApp } from './givenPartnerApp'
 import { givenPartnerApp } from './givenPartnerApp'
 import { expectHandlerResponse, givenHandlerApplication, givenHandlerRecords } from './givenWebhookHandlers'
@@ -79,7 +79,7 @@ describe('GET /users/:phoneNumber', () => {
         await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(records)
     })
 
-    it.each(['260751234567', '260771234567', '260951234567', '+260971234567'])(
+    it.each(['260751234567', '+260751234567', '260951234567', '+260951234567'])(
         'rejects unsupported operator %s before calling MTN',
         async (phoneNumber) => {
             const { headers } = await givenHandlerApplication(fixture)

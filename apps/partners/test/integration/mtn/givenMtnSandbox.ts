@@ -5,8 +5,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
-import type { MtnClientParams, MtnPaymentInput, MtnPaymentStatus } from '../../../src/clients/mtnClient'
-import { MtnClient } from '../../../src/clients/mtnClient'
+import type { MtnClientParams, MtnPaymentInput, MtnPaymentStatus } from '../../../src/clients/mtn/mtnClient'
+import { MtnClient } from '../../../src/clients/mtn/mtnClient'
 
 export async function givenMtnSandbox(type: PaymentType) {
     const environmentPath = resolve(__dirname, '../../../.env')

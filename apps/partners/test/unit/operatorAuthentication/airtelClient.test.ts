@@ -1,5 +1,5 @@
-import type { AirtelClientParams } from '../../../src/clients/airtelClient'
-import { AirtelClient } from '../../../src/clients/airtelClient'
+import type { AirtelClientParams } from '../../../src/clients/airtel/airtelClient'
+import { AirtelClient } from '../../../src/clients/airtel/airtelClient'
 import { logger } from '../../../src/logger'
 import {
     expectOperatorTokenError,

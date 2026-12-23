@@ -28,8 +28,12 @@ const applicationAccessAttributes = {
 }
 const configurationAttributes = {
     ...applicationAccessAttributes,
-    partner: { select: { collateral: true, reservedCollateral: true } },
+    collateral: true,
+    reservedCollateral: true,
+    collectionFee: true,
+    payoutFee: true,
 }
+const configurationMoneyFields = ['collateral', 'reservedCollateral', 'collectionFee', 'payoutFee']
 const transactionOptions = { isolationLevel: 'Serializable' }
 const parentLookup = { where: { id: partnerId }, select: { active: true } }
 const applicationLookup = { where: { id: applicationId, partnerId }, select: applicationAccessAttributes }
@@ -58,8 +62,12 @@ function givenStoredConfiguration(changes = {}) {
 
 function givenConfigurationRecord(changes = {}) {
     return {
-        ...givenStoredConfiguration(changes),
-        partner: { collateral: 9007199254740993n, reservedCollateral: 123n },
+        ...givenStoredConfiguration(),
+        collateral: 1050n,
+        reservedCollateral: 123n,
+        collectionFee: 25n,
+        payoutFee: 50n,
+        ...changes,
     }
 }
 
@@ -69,8 +77,10 @@ function givenPublicConfiguration(changes = {}) {
         collectionWebhookUrl: null,
         payoutWebhookUrl: null,
         webhookSecretConfigured: false,
-        collateral: '9007199254740993',
-        reservedCollateral: '123',
+        collateral: 1050,
+        reservedCollateral: 123,
+        collectionFee: 25,
+        payoutFee: 50,
         currency: 'ZMW',
         ...changes,
     }
@@ -158,6 +168,68 @@ describe('PrismaPartnerApplicationRepository.create', () => {
         )
     })
 
+    it.each([
+        {
+            input: { webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+            configuration: {
+                collectionWebhookUrl: 'https://example.com/webhook',
+                payoutWebhookUrl: 'https://example.com/webhook',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        {
+            input: { collectionWebhookUrl: 'https://example.com/collection', webhookSecret: 's'.repeat(32) },
+            configuration: {
+                collectionWebhookUrl: 'https://example.com/collection',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        {
+            input: { payoutWebhookUrl: 'https://example.com/payout', webhookSecret: 's'.repeat(32) },
+            configuration: {
+                payoutWebhookUrl: 'https://example.com/payout',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        { input: { webhookUrl: null }, configuration: { collectionWebhookUrl: null, payoutWebhookUrl: null } },
+        {
+            input: { webhookSecret: 's'.repeat(32) },
+            configuration: { webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}` },
+        },
+    ])('creates webhook configuration and the API key atomically for %j', async ({ input, configuration }) => {
+        const { repository, transaction } = givenRepository()
+        const application = givenApplication()
+        const apiKey = givenApiKey()
+        transaction.partner.findUnique.mockResolvedValueOnce({ active: true })
+        transaction.application.create.mockResolvedValueOnce(application)
+
+        await expect(repository.create(application, apiKey, input)).resolves.toBe(application)
+        expect(transaction.application.create.mock.calls).toStrictEqual([
+            [
+                {
+                    data: { ...application, ...configuration, apiKeys: { create: { ...apiKey, partnerId } } },
+                    select: applicationAttributes,
+                },
+            ],
+        ])
+        expect(transaction.apiKey.create).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { collectionWebhookUrl: 'https://example.com/collection' },
+        { payoutWebhookUrl: 'https://example.com/payout' },
+    ])('rejects unsigned webhook creation for %j before creating the application or key', async (input) => {
+        const { repository, transaction } = givenRepository()
+        transaction.partner.findUnique.mockResolvedValueOnce({ active: true })
+
+        await expectAdminError(
+            repository.create(givenApplication(), givenApiKey(), input),
+            new ValidationError({ webhookSecret: ['Webhook secret is required when a webhook URL is configured'] }),
+        )
+        expectNoWrites(transaction)
+    })
+
     it('preserves nested key creation failure through the transaction', async () => {
         const { repository, transaction } = givenRepository()
         const error = new Error('Application creation failed')
@@ -193,7 +265,7 @@ describe('PrismaPartnerApplicationRepository reads', () => {
     })
 
     it.each([null, 'encrypted-secret'])(
-        'returns secret presence and exact decimal balances for secret %p',
+        'returns secret presence and integer ngwee balances for secret %p',
         async (webhookSecretEncrypted) => {
             const { repository, database } = givenRepository()
             database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord({ webhookSecretEncrypted }))
@@ -225,6 +297,65 @@ describe('PrismaPartnerApplicationRepository reads', () => {
                 },
             ],
         ])
+    })
+
+    it('returns separate balances and fee settings for applications owned by the same partner', async () => {
+        const { repository, database } = givenRepository()
+        const secondApplicationId = '00000000-0000-4000-8000-000000000003'
+        database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord()).mockResolvedValueOnce(
+            givenConfigurationRecord({
+                id: secondApplicationId,
+                collateral: 0n,
+                reservedCollateral: 0n,
+                collectionFee: 0n,
+                payoutFee: BigInt(Number.MAX_SAFE_INTEGER),
+            }),
+        )
+
+        await expect(repository.getConfig(context)).resolves.toStrictEqual(givenPublicConfiguration())
+        await expect(repository.getConfig({ partnerId, applicationId: secondApplicationId })).resolves.toStrictEqual(
+            givenPublicConfiguration({
+                id: secondApplicationId,
+                collateral: 0,
+                reservedCollateral: 0,
+                collectionFee: 0,
+                payoutFee: Number.MAX_SAFE_INTEGER,
+            }),
+        )
+        expect(database.application.findFirst.mock.calls).toStrictEqual([
+            [
+                {
+                    where: { id: applicationId, partnerId, active: true, partner: { active: true } },
+                    select: configurationAttributes,
+                },
+            ],
+            [
+                {
+                    where: { id: secondApplicationId, partnerId, active: true, partner: { active: true } },
+                    select: configurationAttributes,
+                },
+            ],
+        ])
+    })
+
+    describe.each(configurationMoneyFields)('%s integer ngwee', (field) => {
+        it.each([0n, 1n, 1050n, BigInt(Number.MAX_SAFE_INTEGER)])('returns the exact value %p', async (amount) => {
+            const { repository, database } = givenRepository()
+            database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord({ [field]: amount }))
+
+            await expect(repository.getConfig(context)).resolves.toStrictEqual(
+                givenPublicConfiguration({ [field]: Number(amount) }),
+            )
+        })
+
+        it.each([-1n, BigInt(Number.MAX_SAFE_INTEGER) + 1n])('rejects invalid value %p', async (amount) => {
+            const { repository, database } = givenRepository()
+            database.application.findFirst.mockResolvedValueOnce(givenConfigurationRecord({ [field]: amount }))
+
+            await expect(repository.getConfig(context)).rejects.toThrow(
+                new Error('Money amount must be nonnegative safe integer ngwee'),
+            )
+        })
     })
 
     it.each(['get', 'getConfig'] as const)('preserves a %s lookup failure', async (operation) => {
@@ -311,6 +442,116 @@ describe('PrismaPartnerApplicationRepository.update', () => {
         },
     )
 
+    it.each([
+        {
+            input: { name: 'Updated', webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+            data: {
+                name: 'Updated',
+                collectionWebhookUrl: 'https://example.com/webhook',
+                payoutWebhookUrl: 'https://example.com/webhook',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        {
+            input: { collectionWebhookUrl: 'https://example.com/collection', webhookSecret: 's'.repeat(32) },
+            data: {
+                collectionWebhookUrl: 'https://example.com/collection',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        {
+            input: { payoutWebhookUrl: 'https://example.com/payout', webhookSecret: 's'.repeat(32) },
+            data: {
+                payoutWebhookUrl: 'https://example.com/payout',
+                webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}`,
+            },
+        },
+        {
+            input: { webhookSecret: 's'.repeat(32) },
+            data: { webhookSecretEncrypted: `encrypted:${'s'.repeat(32)}` },
+        },
+    ])('updates encrypted webhook settings on an inactive owned application with %j', async ({ input, data }) => {
+        const { repository, transaction } = givenOwnedApplication({ active: false })
+        const application = givenApplication({ active: false })
+        transaction.application.update.mockResolvedValueOnce(application)
+
+        await expect(repository.update(context, input)).resolves.toBe(application)
+        expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
+        expect(transaction.application.update.mock.calls).toStrictEqual([
+            [{ where: { id: applicationId, partnerId }, data, select: applicationAttributes }],
+        ])
+    })
+
+    it.each([
+        {
+            input: { webhookUrl: 'https://example.com/new' },
+            data: { collectionWebhookUrl: 'https://example.com/new', payoutWebhookUrl: 'https://example.com/new' },
+        },
+        { input: { webhookUrl: null }, data: { collectionWebhookUrl: null, payoutWebhookUrl: null } },
+        {
+            input: { collectionWebhookUrl: 'https://example.com/new' },
+            data: { collectionWebhookUrl: 'https://example.com/new' },
+        },
+        { input: { payoutWebhookUrl: null }, data: { payoutWebhookUrl: null } },
+    ])('retains an existing secret while changing webhook URLs through management with %j', async ({ input, data }) => {
+        const { repository, transaction } = givenOwnedApplication({
+            collectionWebhookUrl: 'https://example.com/old',
+            payoutWebhookUrl: 'https://example.com/old',
+            webhookSecretEncrypted: 'existing-encrypted-secret',
+        })
+        const application = givenApplication()
+        transaction.application.update.mockResolvedValueOnce(application)
+
+        await expect(repository.update(context, input)).resolves.toBe(application)
+        expect(transaction.application.update.mock.calls).toStrictEqual([
+            [{ where: { id: applicationId, partnerId }, data, select: applicationAttributes }],
+        ])
+    })
+
+    it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { collectionWebhookUrl: 'https://example.com/collection' },
+        { payoutWebhookUrl: 'https://example.com/payout' },
+    ])('rejects unsigned webhook changes through management with %j before writing', async (input) => {
+        const { repository, transaction } = givenOwnedApplication()
+
+        await expectAdminError(
+            repository.update(context, input),
+            new ValidationError({ webhookSecret: ['Webhook secret is required when a webhook URL is configured'] }),
+        )
+        expectNoWrites(transaction)
+    })
+
+    it('rejects clearing one URL through management while another unsigned URL remains', async () => {
+        const { repository, transaction } = givenOwnedApplication({ payoutWebhookUrl: 'https://example.com/payout' })
+
+        await expectAdminError(
+            repository.update(context, { collectionWebhookUrl: null }),
+            new ValidationError({ webhookSecret: ['Webhook secret is required when a webhook URL is configured'] }),
+        )
+        expectNoWrites(transaction)
+    })
+
+    it('allows clearing both webhook URLs through management without a secret', async () => {
+        const { repository, transaction } = givenOwnedApplication({
+            collectionWebhookUrl: 'https://example.com/old',
+            payoutWebhookUrl: 'https://example.com/old',
+        })
+        const application = givenApplication()
+        transaction.application.update.mockResolvedValueOnce(application)
+
+        await expect(repository.update(context, { webhookUrl: null })).resolves.toBe(application)
+        expect(transaction.application.update.mock.calls).toStrictEqual([
+            [
+                {
+                    where: { id: applicationId, partnerId },
+                    data: { collectionWebhookUrl: null, payoutWebhookUrl: null },
+                    select: applicationAttributes,
+                },
+            ],
+        ])
+    })
+
     it('preserves an owned update failure', async () => {
         const { repository, transaction } = givenOwnedApplication()
         const error = new Error('Application update failed')
@@ -321,6 +562,37 @@ describe('PrismaPartnerApplicationRepository.update', () => {
 })
 
 describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => {
+    describe.each(configurationMoneyFields)('%s integer ngwee', (field) => {
+        it.each([-1n, BigInt(Number.MAX_SAFE_INTEGER) + 1n])('rejects invalid stored value %p', async (amount) => {
+            const { repository, transaction } = givenOwnedApplication()
+            transaction.application.update.mockResolvedValueOnce(givenConfigurationRecord({ [field]: amount }))
+
+            await expect(repository.updateWebhookConfiguration(context, { webhookUrl: null })).rejects.toThrow(
+                new Error('Money amount must be nonnegative safe integer ngwee'),
+            )
+        })
+    })
+
+    it.each(['https://example.com/new', null])('sets both runtime URLs from the shorthand %p', async (webhookUrl) => {
+        const { repository, transaction } = givenOwnedApplication({
+            webhookSecretEncrypted: 'existing-encrypted-secret',
+        })
+        const configuration = {
+            collectionWebhookUrl: webhookUrl,
+            payoutWebhookUrl: webhookUrl,
+        }
+        transaction.application.update.mockResolvedValueOnce(
+            givenConfigurationRecord({ ...configuration, webhookSecretEncrypted: 'existing-encrypted-secret' }),
+        )
+
+        await expect(repository.updateWebhookConfiguration(context, { webhookUrl })).resolves.toStrictEqual(
+            givenPublicConfiguration({ ...configuration, webhookSecretConfigured: true }),
+        )
+        expect(transaction.application.update.mock.calls).toStrictEqual([
+            [{ where: { id: applicationId, partnerId }, data: configuration, select: configurationAttributes }],
+        ])
+    })
+
     it('encrypts a provided secret and returns only its presence with the safe configuration', async () => {
         const { repository, database, transaction } = givenOwnedApplication()
         const input = {
@@ -406,6 +678,7 @@ describe('PrismaPartnerApplicationRepository.updateWebhookConfiguration', () => 
     })
 
     it.each<UpdatePartnerApplicationWebhookConfiguration>([
+        { webhookUrl: 'https://example.com/webhook' },
         { collectionWebhookUrl: 'https://example.com/collection' },
         { payoutWebhookUrl: 'https://example.com/payout' },
     ])('rejects enabling unsigned webhooks with %j before changing config', async (input) => {

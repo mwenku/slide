@@ -11,15 +11,19 @@ import { z } from 'zod'
 import { createOpenApiDocument } from '../../../src/documentation/openapi'
 import { endpointSchemas } from '../../../src/middleware/endpointSchemas'
 
-export function givenOpenApiRoutes(includeAdministration = true) {
+export function givenOpenApiRoutes(includeInternalOperations = true) {
     return [
-        ...(includeAdministration
+        ...(includeInternalOperations
             ? [
                   ['post', '/admin/partners', 'postAdminPartner', 'adminBearer'],
                   ['get', '/admin/partners', 'getAdminPartners', 'adminBearer'],
                   ['get', '/admin/partners/{partnerId}', 'getAdminPartner', 'adminBearer'],
                   ['patch', '/admin/partners/{partnerId}', 'patchAdminPartner', 'adminBearer'],
                   ['post', '/admin/partners/{partnerId}/key/generate', 'postAdminGeneratePartnerApiKey', 'adminBearer'],
+                  ['get', '/admin/recovery/jobs', 'getRecoveryJobs', 'adminBearer'],
+                  ['post', '/admin/payments/{paymentId}/reconcile', 'postPaymentReconciliation', 'adminBearer'],
+                  ['post', '/admin/payments/{paymentId}/retry-submission', 'postPaymentSubmissionRetry', 'adminBearer'],
+                  ['post', '/admin/webhook-deliveries/{jobId}/retry', 'postWebhookDeliveryRetry', 'adminBearer'],
               ]
             : []),
         ['post', '/apps', 'postPartnerApplication', 'partnerApiKey'],
@@ -39,9 +43,13 @@ export function givenOpenApiRoutes(includeAdministration = true) {
         ['get', '/payouts/{payoutId}', 'getPayout', 'applicationApiKey'],
         ['get', '/transactions', 'getTransactions', 'applicationApiKey'],
         ['get', '/transactions/{transactionId}', 'getTransaction', 'applicationApiKey'],
-        ['post', '/webhooks/mtn', 'postMtnProviderCallback', ''],
-        ['post', '/webhooks/airtel/collections', 'postAirtelCollectionProviderCallback', ''],
-        ['post', '/webhooks/airtel/payouts', 'postAirtelPayoutProviderCallback', ''],
+        ...(includeInternalOperations
+            ? [
+                  ['post', '/webhooks/mtn', 'postMtnProviderCallback', ''],
+                  ['post', '/webhooks/airtel/collections', 'postAirtelCollectionProviderCallback', ''],
+                  ['post', '/webhooks/airtel/payouts', 'postAirtelPayoutProviderCallback', ''],
+              ]
+            : []),
         ['get', '/users/{phoneNumber}', 'getUserInfo', 'applicationApiKey'],
         ['get', '/health', 'getHealth', ''],
     ]
@@ -86,17 +94,17 @@ export function givenOpenApiOperationRoutes(document = createOpenApiDocument(und
         .sort((firstRoute, secondRoute) => firstRoute.operationId.localeCompare(secondRoute.operationId))
 }
 
-export function givenOpenApiPaths(includeAdministration = true) {
-    return [...new Set(givenOpenApiRoutes(includeAdministration).map(({ path }) => path))].sort()
+export function givenOpenApiPaths(includeInternalOperations = true) {
+    return [...new Set(givenOpenApiRoutes(includeInternalOperations).map(({ path }) => path))].sort()
 }
 
-export function givenOpenApiTagNames(includeAdministration = true) {
+export function givenOpenApiTagNames(includeInternalOperations = true) {
     return [
-        ...(includeAdministration ? ['Administration'] : []),
+        ...(includeInternalOperations ? ['Administration'] : []),
         'Applications',
         'Application configuration',
         'Payments',
-        'Provider notifications',
+        ...(includeInternalOperations ? ['Provider notifications'] : []),
         'Users',
         'Health',
     ]
@@ -116,10 +124,13 @@ export function givenOpenApiParameters(path: string, operationId: string) {
         collectionId: '30000000-0000-4000-8000-000000000001',
         payoutId: '30000000-0000-4000-8000-000000000002',
         transactionId: '40000000-0000-4000-8000-000000000001',
+        paymentId: '30000000-0000-4000-8000-000000000001',
+        jobId: '50000000-0000-4000-8000-000000000001',
         phoneNumber: '+260961234567',
     }
     const listOperations = [
         'getAdminPartners',
+        'getRecoveryJobs',
         'getPartnerApplications',
         'getCollections',
         'getPayouts',

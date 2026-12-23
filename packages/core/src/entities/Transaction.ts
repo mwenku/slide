@@ -9,6 +9,7 @@ export function createTransactionRecord(payment: PaymentRecord): TransactionReco
         applicationId: payment.applicationId,
         type: payment.type,
         amount: payment.amount,
+        feeAmount: payment.feeAmount,
         currency: payment.currency,
         reference: payment.reference,
         operator: payment.operator,

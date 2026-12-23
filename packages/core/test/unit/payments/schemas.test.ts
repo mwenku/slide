@@ -1,15 +1,20 @@
-import { IdempotencyKey, PaymentParams, TransactionParams } from '@slide/core'
+import { IdempotencyKey, PaymentParams, ProviderRequestSchema, TransactionParams } from '@slide/core'
 import type { ZodType } from 'zod'
 import { createPaymentSchema } from '../../../src'
 import { validateInput } from '../../../src/utils/validateInput'
 import { expectPaymentValidationError } from './expectPaymentValidationError'
-import { givenInvalidPaymentAmounts, givenPaymentInput, paymentCursor, paymentOperators } from './givenPayment'
+import {
+    givenInvalidPaymentAmounts,
+    givenInvalidPaymentPhoneNumbers,
+    givenPaymentInput,
+    paymentCursor,
+    paymentOperators,
+} from './givenPayment'
 
 const identifierSchemas: { field: string; schema: ZodType }[] = [
     { field: 'paymentId', schema: PaymentParams },
     { field: 'transactionId', schema: TransactionParams },
 ]
-const invalidPhoneNumber = 'Invalid string: must match pattern /^\\+260\\d{9}$/'
 const invalidIdempotencyKey = 'Invalid string: must match pattern /^[A-Za-z0-9_-]{8,128}$/'
 type InvalidFields = { input: object; errors: Record<string, string[]> }
 
@@ -58,9 +63,15 @@ describe('IdempotencyKey', () => {
 })
 
 describe('createPaymentSchema', () => {
+    it.each(['+260000000000', '+260999999999'])('preserves exact phone number boundary %s', (phoneNumber) => {
+        const input = givenPaymentInput({ phoneNumber })
+
+        expect(validateInput(createPaymentSchema, input)).toStrictEqual(input)
+    })
+
     describe.each(paymentOperators)('%s instructions', (operator) => {
-        it.each([1, Number.MAX_SAFE_INTEGER])(
-            'preserves valid instructions for amount %i and trims the reference',
+        it.each([1, 1050, Number.MAX_SAFE_INTEGER])(
+            'preserves integer ngwee instructions for amount %p and trims the reference',
             (amount) => {
                 const input = givenPaymentInput({ operator, amount, reference: ' Order 123 ' })
 
@@ -98,25 +109,24 @@ describe('createPaymentSchema', () => {
         )
     })
 
-    it.each([
-        '',
-        '260971234567',
-        '+26097123456',
-        '+2609712345678',
-        '+261971234567',
-        '+26097123456a',
-        ' +260971234567',
-        '+260971234567 ',
-    ])('rejects invalid phone number %p', (phoneNumber) => {
-        expectPaymentValidationError(() => validateInput(createPaymentSchema, givenPaymentInput({ phoneNumber })), {
-            phoneNumber: [invalidPhoneNumber],
-        })
-    })
+    it.each(givenInvalidPaymentPhoneNumbers())(
+        'rejects invalid phone number $phoneNumber',
+        ({ phoneNumber, errors }) => {
+            expectPaymentValidationError(() => validateInput(createPaymentSchema, givenPaymentInput({ phoneNumber })), {
+                phoneNumber: errors,
+            })
+        },
+    )
 
     it.each(['\n', '\r', '\u2028', '\u2029'])('rejects a phone number ending with a line break %p', (lineBreak) => {
         expectPaymentValidationError(
             () => validateInput(createPaymentSchema, givenPaymentInput({ phoneNumber: `+260971234567${lineBreak}` })),
-            { phoneNumber: [invalidPhoneNumber] },
+            {
+                phoneNumber: [
+                    'Too big: expected string to have exactly 13 characters',
+                    'Invalid string: must match pattern /^\\+260\\d{9}$/',
+                ],
+            },
         )
     })
 
@@ -131,10 +141,28 @@ describe('createPaymentSchema', () => {
         'requestDigest',
         'collateral',
         'reservedCollateral',
+        'feeAmount',
+        'feeApplied',
     ])('rejects client supplied %s', (field) => {
         expectPaymentValidationError(
             () => validateInput(createPaymentSchema, { ...givenPaymentInput(), [field]: 'unexpected' }),
             { _root: [`Unrecognized key: "${field}"`] },
         )
+    })
+})
+
+describe('ProviderRequestSchema internal amount', () => {
+    it.each([1, 1500, Number.MAX_SAFE_INTEGER])('preserves integer ngwee amount %p', (amount) => {
+        const input = { ...givenPaymentInput({ amount }), paymentId: paymentCursor.id }
+
+        expect(validateInput(ProviderRequestSchema, input)).toStrictEqual(input)
+    })
+
+    it('rejects fractional internal ngwee', () => {
+        const input = { ...givenPaymentInput({ amount: 1.5 }), paymentId: paymentCursor.id }
+
+        expectPaymentValidationError(() => validateInput(ProviderRequestSchema, input), {
+            amount: ['Invalid input: expected int, received number'],
+        })
     })
 })

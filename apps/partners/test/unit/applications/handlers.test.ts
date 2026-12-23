@@ -49,6 +49,70 @@ describe('postPartnerApplication', () => {
         expect(repository.rotateApiKey).not.toHaveBeenCalled()
     })
 
+    it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { collectionWebhookUrl: 'https://example.com/collection' },
+        { payoutWebhookUrl: 'https://example.com/payout' },
+        {
+            collectionWebhookUrl: 'https://example.com/collection',
+            payoutWebhookUrl: 'https://example.com/payout',
+        },
+    ])('generates and returns one signing secret when creating configured webhooks with %j', async (configuration) => {
+        const repository = givenApplicationRepository()
+        const application = givenApplication()
+        repository.create.mockResolvedValueOnce(application)
+
+        const response = await postPartnerApplication(
+            context.partnerId,
+            { name: 'Application', ...configuration },
+            repository,
+        )
+
+        expect(response).toStrictEqual({
+            message: 'Ok',
+            data: { application, apiKey: response.data.apiKey, webhookSecret: response.data.webhookSecret },
+        })
+        expect(response.data.webhookSecret).toMatch(/^[a-f0-9]{64}$/)
+        expect(repository.create.mock.calls).toStrictEqual([
+            [
+                givenStoredApplication(context.partnerId, 'Application'),
+                givenApplicationApiKey(response.data.apiKey),
+                { ...configuration, webhookSecret: response.data.webhookSecret },
+            ],
+        ])
+    })
+
+    it.each([
+        { webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+        {
+            collectionWebhookUrl: 'https://example.com/collection',
+            payoutWebhookUrl: 'https://example.com/payout',
+            webhookSecret: 's'.repeat(32),
+        },
+        { webhookUrl: null },
+        { collectionWebhookUrl: null, payoutWebhookUrl: null },
+        { webhookSecret: 's'.repeat(32) },
+    ])('does not return a signing secret for explicit or disabled webhook configuration %j', async (configuration) => {
+        const repository = givenApplicationRepository()
+        const application = givenApplication()
+        repository.create.mockResolvedValueOnce(application)
+
+        const response = await postPartnerApplication(
+            context.partnerId,
+            { name: 'Application', ...configuration },
+            repository,
+        )
+
+        expect(response).toStrictEqual({ message: 'Ok', data: { application, apiKey: response.data.apiKey } })
+        expect(repository.create.mock.calls).toStrictEqual([
+            [
+                givenStoredApplication(context.partnerId, 'Application'),
+                givenApplicationApiKey(response.data.apiKey),
+                configuration,
+            ],
+        ])
+    })
+
     it.each<InvalidInput>([
         { input: { name: ' ' }, errors: { name: ['Too small: expected string to have >=1 characters'] } },
         {
@@ -56,6 +120,18 @@ describe('postPartnerApplication', () => {
             errors: { _root: ['Unrecognized key: "partnerId"'] },
         },
         { input: null, errors: { _root: ['Invalid input: expected object, received null'] } },
+        {
+            input: { name: 'Application', webhookUrl: 'http://example.com/webhook' },
+            errors: { webhookUrl: ['Webhook URL must use HTTPS without credentials or fragments'] },
+        },
+        {
+            input: { name: 'Application', webhookSecret: 's'.repeat(31) },
+            errors: { webhookSecret: ['Too small: expected string to have >=32 characters'] },
+        },
+        {
+            input: { name: 'Application', webhookUrl: null, collectionWebhookUrl: null },
+            errors: { webhookUrl: ['webhookUrl cannot be combined with collectionWebhookUrl or payoutWebhookUrl'] },
+        },
     ])('rejects invalid application details %j before writing', async ({ input, errors }) => {
         const repository = givenApplicationRepository()
 
@@ -80,6 +156,27 @@ describe('postPartnerApplication', () => {
             ])
         },
     )
+
+    it('propagates a configured application creation failure after generating its secret', async () => {
+        const repository = givenApplicationRepository()
+        const error = new Error('Configured application creation failed')
+        repository.create.mockRejectedValueOnce(error)
+
+        await expect(
+            postPartnerApplication(
+                context.partnerId,
+                { name: 'Application', webhookUrl: 'https://example.com/webhook' },
+                repository,
+            ),
+        ).rejects.toBe(error)
+        expect(repository.create.mock.calls).toStrictEqual([
+            [
+                givenStoredApplication(context.partnerId, 'Application'),
+                givenApplicationApiKey(),
+                { webhookUrl: 'https://example.com/webhook', webhookSecret: expect.stringMatching(/^[a-f0-9]{64}$/) },
+            ],
+        ])
+    })
 })
 
 describe('getPartnerApplications', () => {
@@ -306,9 +403,27 @@ describe('patchPartnerApplication', () => {
         { body: { active: true }, changes: { active: true } },
         { body: { name: ' Renamed ', active: false }, changes: { name: 'Renamed', active: false } },
         { body: { name: ' Renamed ', active: true }, changes: { name: 'Renamed', active: true } },
+        {
+            body: { webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+            changes: { webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+        },
+        { body: { webhookUrl: null }, changes: { webhookUrl: null } },
+        {
+            body: { collectionWebhookUrl: 'https://example.com/collection' },
+            changes: { collectionWebhookUrl: 'https://example.com/collection' },
+        },
+        {
+            body: { payoutWebhookUrl: 'https://example.com/payout' },
+            changes: { payoutWebhookUrl: 'https://example.com/payout' },
+        },
+        { body: { webhookSecret: 's'.repeat(32) }, changes: { webhookSecret: 's'.repeat(32) } },
+        {
+            body: { name: ' Renamed ', active: false, webhookUrl: null },
+            changes: { name: 'Renamed', active: false, webhookUrl: null },
+        },
     ])('forwards validated application changes %j', async ({ body, changes }) => {
         const repository = givenApplicationRepository()
-        const application = givenApplication(changes)
+        const application = givenApplication()
         repository.update.mockResolvedValueOnce(application)
 
         await expect(
@@ -325,6 +440,18 @@ describe('patchPartnerApplication', () => {
         { input: {}, errors: { _root: ['At least one field is required'] } },
         { input: { name: ' ' }, errors: { name: ['Too small: expected string to have >=1 characters'] } },
         { input: { active: 'false' }, errors: { active: ['Invalid input: expected boolean, received string'] } },
+        {
+            input: { webhookUrl: 'http://example.com/webhook' },
+            errors: { webhookUrl: ['Webhook URL must use HTTPS without credentials or fragments'] },
+        },
+        {
+            input: { webhookSecret: 's'.repeat(31) },
+            errors: { webhookSecret: ['Too small: expected string to have >=32 characters'] },
+        },
+        {
+            input: { webhookUrl: null, payoutWebhookUrl: null },
+            errors: { webhookUrl: ['webhookUrl cannot be combined with collectionWebhookUrl or payoutWebhookUrl'] },
+        },
         {
             input: { active: false, partnerId: context.partnerId },
             errors: { _root: ['Unrecognized key: "partnerId"'] },
@@ -357,6 +484,22 @@ describe('patchPartnerApplication', () => {
             patchPartnerApplication(context.partnerId, context.applicationId, { active: false }, repository),
         ).rejects.toBe(error)
         expect(repository.update.mock.calls).toStrictEqual([[context, { active: false }]])
+    })
+
+    it('propagates the required signing secret error for a first webhook update', async () => {
+        const repository = givenApplicationRepository()
+        const input = { webhookUrl: 'https://example.com/webhook' }
+        const error = new ValidationError({
+            webhookSecret: ['Webhook secret is required when a webhook URL is configured'],
+        })
+        repository.update.mockRejectedValueOnce(error)
+
+        await expectApplicationError(
+            patchPartnerApplication(context.partnerId, context.applicationId, input, repository),
+            error,
+        )
+        expect(repository.update.mock.calls).toStrictEqual([[context, input]])
+        expect(repository.create).not.toHaveBeenCalled()
     })
 })
 
@@ -449,11 +592,13 @@ describe('getPartnerConfig', () => {
             collectionWebhookUrl: null,
             payoutWebhookUrl: null,
             webhookSecretConfigured: false,
-            collateral: '0',
-            reservedCollateral: '0',
+            collateral: 0,
+            reservedCollateral: 0,
+            collectionFee: 0,
+            payoutFee: 0,
         },
-        { collateral: '12345678901234567890', reservedCollateral: '9876543210987654321' },
-    ])('returns the complete safe config and exact balance strings for %j', async (changes) => {
+        { collateral: Number.MAX_SAFE_INTEGER, reservedCollateral: Number.MAX_SAFE_INTEGER },
+    ])('returns the complete safe config and integer ngwee balances for %j', async (changes) => {
         const repository = givenApplicationRepository()
         const config = givenApplicationConfig(changes)
         repository.getConfig.mockResolvedValueOnce(config)
@@ -488,6 +633,8 @@ describe('getPartnerConfig', () => {
 
 describe('patchPartnerConfig', () => {
     it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { webhookUrl: null },
         { collectionWebhookUrl: 'https://example.com/updated-collection' },
         { payoutWebhookUrl: 'https://example.com/updated-payout' },
         { collectionWebhookUrl: null },
@@ -519,8 +666,8 @@ describe('patchPartnerConfig', () => {
         const config = givenApplicationConfig({
             collectionWebhookUrl: null,
             payoutWebhookUrl: null,
-            collateral: '12345678901234567890',
-            reservedCollateral: '9876543210987654321',
+            collateral: Number.MAX_SAFE_INTEGER,
+            reservedCollateral: Number.MAX_SAFE_INTEGER,
         })
         repository.updateWebhookConfiguration.mockResolvedValueOnce(config)
 
@@ -549,6 +696,10 @@ describe('patchPartnerConfig', () => {
         {
             input: { collectionWebhookUrl: null, collateral: '1' },
             errors: { _root: ['Unrecognized key: "collateral"'] },
+        },
+        {
+            input: { webhookUrl: null, payoutWebhookUrl: null },
+            errors: { webhookUrl: ['webhookUrl cannot be combined with collectionWebhookUrl or payoutWebhookUrl'] },
         },
     ])('rejects invalid config changes %j before writing', async ({ input, errors }) => {
         const repository = givenApplicationRepository()

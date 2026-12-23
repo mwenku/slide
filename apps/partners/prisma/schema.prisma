@@ -42,8 +42,6 @@ model Partner {
     name String
     email String
     active Boolean @default(true)
-    collateral BigInt @default(0)
-    reservedCollateral BigInt @default(0)
     createdAt DateTime @default(now())
     apiKeys ApiKey[]
     applications Application[]
@@ -71,6 +69,10 @@ model Application {
     partner Partner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
     name String
     active Boolean @default(true)
+    collateral BigInt @default(0)
+    reservedCollateral BigInt @default(0)
+    collectionFee BigInt @default(0)
+    payoutFee BigInt @default(0)
     collectionWebhookUrl String?
     payoutWebhookUrl String?
     webhookSecretEncrypted String?
@@ -91,6 +93,8 @@ model Payment {
     type PaymentType
     status PaymentStatus @default(created)
     amount BigInt
+    feeAmount BigInt @default(0)
+    feeApplied Boolean @default(false)
     currency String @default("ZMW")
     reference String
     phoneNumber String
@@ -123,6 +127,7 @@ model Transaction {
     payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
     type PaymentType
     amount BigInt
+    feeAmount BigInt @default(0)
     currency String
     reference String
     operator Operator

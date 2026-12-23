@@ -10,6 +10,7 @@ import {
     expectNoPaymentWrites,
     expectPaymentError,
     givenAcceptedCreation,
+    givenApplication,
     givenPaymentInput,
     givenPaymentRecord,
     givenPaymentRepository,
@@ -30,7 +31,13 @@ beforeEach(() => jest.resetAllMocks())
 
 const paymentTypes: PaymentType[] = ['collection', 'payout']
 const reservation = {
-    where: { id: context.partnerId, active: true, collateral: { gte: 1250n } },
+    where: {
+        id: context.applicationId,
+        partnerId: context.partnerId,
+        active: true,
+        partner: { active: true },
+        collateral: { gte: 1250n },
+    },
     data: { collateral: { decrement: 1250n }, reservedCollateral: { increment: 1250n } },
 }
 const idempotencyLookup = {
@@ -51,7 +58,9 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
 
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
-            expect(transaction.partner.updateMany.mock.calls).toStrictEqual(type === 'payout' ? [[reservation]] : [])
+            expect(transaction.application.updateMany.mock.calls).toStrictEqual(
+                type === 'payout' ? [[reservation]] : [],
+            )
             expect(transaction.payment.create.mock.calls).toStrictEqual([
                 [
                     {
@@ -60,6 +69,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
                             ...givenPaymentInput(),
                             type,
                             amount: 1250n,
+                            feeAmount: 0n,
                             idempotencyKey,
                             requestDigest,
                             sandbox,
@@ -79,6 +89,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
                             ...context,
                             type,
                             amount: 1250n,
+                            feeAmount: 0n,
                             currency: 'ZMW',
                             reference: 'invoice-123',
                             operator: 'mtn',
@@ -93,7 +104,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
             expect(transaction.auditLog.create.mock.calls).toStrictEqual([
                 [{ data: { applicationId: context.applicationId, paymentId, action: `${type}.created` } }],
             ])
-            expect(transaction.partner.update.mock.calls).toStrictEqual([])
+            expect(transaction.application.update.mock.calls).toStrictEqual([])
             expect(transaction.payment.update.mock.calls).toStrictEqual([])
             expect(transaction.transaction.create.mock.invocationCallOrder[0]).toBeLessThan(
                 transaction.outboxJob.create.mock.invocationCallOrder[0],
@@ -136,6 +147,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
                         ...givenPaymentInput(),
                         type,
                         amount: 1250n,
+                        feeAmount: 0n,
                         idempotencyKey,
                         requestDigest,
                         sandbox: false,
@@ -153,6 +165,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
                         ...context,
                         type,
                         amount: 1250n,
+                        feeAmount: 0n,
                         currency: 'ZMW',
                         reference: 'invoice-123',
                         operator: 'mtn',
@@ -184,8 +197,8 @@ describe.each(paymentTypes)('PrismaPaymentRepository.create %s', (type) => {
 describe('PrismaPaymentRepository payout reservation', () => {
     it.each([0, 2])('requires exactly one conditional reservation, received count %i', async (count) => {
         const { repository, transaction } = givenPaymentRepository()
-        transaction.application.findFirst.mockResolvedValueOnce({ id: context.applicationId })
-        transaction.partner.updateMany.mockResolvedValueOnce({ count })
+        transaction.application.findFirst.mockResolvedValueOnce(givenApplication())
+        transaction.application.updateMany.mockResolvedValueOnce({ count })
 
         await expectPaymentError(
             repository.create(context, 'payout', givenPaymentInput(), idempotencyKey, requestDigest, false),
@@ -198,8 +211,8 @@ describe('PrismaPaymentRepository payout reservation', () => {
             [{ message: 'Payout rejected for insufficient collateral', ...context, type: 'payout' }],
         ])
         expect(transaction.application.findFirst.mock.calls).toStrictEqual([[applicationLookup]])
-        expect(transaction.partner.updateMany.mock.calls).toStrictEqual([[reservation]])
-        expect(transaction.partner.update.mock.calls).toStrictEqual([])
+        expect(transaction.application.updateMany.mock.calls).toStrictEqual([[reservation]])
+        expect(transaction.application.update.mock.calls).toStrictEqual([])
         expect(transaction.payment.create.mock.calls).toStrictEqual([])
         expect(transaction.transaction.create.mock.calls).toStrictEqual([])
         expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
@@ -217,12 +230,12 @@ describe('PrismaPaymentRepository creation failure propagation', () => {
                 {
                     stage: 'application',
                     method: transaction.application.findFirst,
-                    value: { id: context.applicationId },
+                    value: givenApplication(),
                     arguments: applicationLookup,
                 },
                 {
                     stage: 'reservation',
-                    method: transaction.partner.updateMany,
+                    method: transaction.application.updateMany,
                     value: { count: 1 },
                     arguments: reservation,
                 },
@@ -236,6 +249,7 @@ describe('PrismaPaymentRepository creation failure propagation', () => {
                             ...givenPaymentInput(),
                             type: 'payout',
                             amount: 1250n,
+                            feeAmount: 0n,
                             idempotencyKey,
                             requestDigest,
                             sandbox: false,
@@ -254,6 +268,7 @@ describe('PrismaPaymentRepository creation failure propagation', () => {
                             ...context,
                             type: 'payout',
                             amount: 1250n,
+                            feeAmount: 0n,
                             currency: 'ZMW',
                             reference: 'invoice-123',
                             operator: 'mtn',
@@ -290,7 +305,7 @@ describe('PrismaPaymentRepository creation failure propagation', () => {
             for (const [index, operation] of operations.entries()) {
                 expect(operation.method.mock.calls).toStrictEqual(index <= failedIndex ? [[operation.arguments]] : [])
             }
-            expect(transaction.partner.update.mock.calls).toStrictEqual([])
+            expect(transaction.application.update.mock.calls).toStrictEqual([])
             expect(transaction.payment.update.mock.calls).toStrictEqual([])
             expect(database.payment.findUnique.mock.calls).toStrictEqual([])
         },

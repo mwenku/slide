@@ -13,7 +13,7 @@ export function givenOpenApiServer() {
 }
 
 export function givenDocumentationSite() {
-    const directory = resolve(__dirname, '../../../../docs/build')
+    const directory = resolve(__dirname, '../../../../partner-docs/build')
     const indexFile = resolve(directory, 'index.html')
     const middleware = jest.fn()
     const createMiddleware = jest.mocked(serveStatic)

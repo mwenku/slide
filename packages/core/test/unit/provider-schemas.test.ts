@@ -2,7 +2,13 @@ import { ProviderRequestSchema, ProviderResultSchema } from '@slide/core'
 import type { ProviderRequest, ProviderResult } from '../../src/provider'
 import { validateInput } from '../../src/utils/validateInput'
 import { expectPaymentValidationError } from './payments/expectPaymentValidationError'
-import { givenInvalidPaymentAmounts, givenPaymentInput, paymentCursor, paymentOperators } from './payments/givenPayment'
+import {
+    givenInvalidPaymentAmounts,
+    givenInvalidPaymentPhoneNumbers,
+    givenPaymentInput,
+    paymentCursor,
+    paymentOperators,
+} from './payments/givenPayment'
 
 function givenProviderRequest(changes: Partial<ProviderRequest> = {}): ProviderRequest {
     return { paymentId: paymentCursor.id, ...givenPaymentInput(), ...changes }
@@ -13,6 +19,12 @@ function givenProviderResult(changes: Partial<ProviderResult> = {}): ProviderRes
 }
 
 describe('ProviderRequestSchema', () => {
+    it.each(['+260000000000', '+260999999999'])('preserves exact phone number boundary %s', (phoneNumber) => {
+        const request = givenProviderRequest({ phoneNumber })
+
+        expect(validateInput(ProviderRequestSchema, request)).toStrictEqual(request)
+    })
+
     describe.each(paymentOperators)('%s requests', (operator) => {
         it.each([1, Number.MAX_SAFE_INTEGER])('preserves the exact request with amount %i', (amount) => {
             const request = givenProviderRequest({ operator, amount })
@@ -58,23 +70,17 @@ describe('ProviderRequestSchema', () => {
         )
     })
 
-    it.each([
-        '',
-        '260971234567',
-        '+26097123456',
-        '+2609712345678',
-        '+261971234567',
-        '+26097123456a',
-        ' +260971234567',
-        '+260971234567 ',
-    ])('rejects invalid phone number %p', (phoneNumber) => {
-        expectPaymentValidationError(
-            () => validateInput(ProviderRequestSchema, givenProviderRequest({ phoneNumber })),
-            {
-                phoneNumber: ['Invalid string: must match pattern /^\\+260\\d{9}$/'],
-            },
-        )
-    })
+    it.each(givenInvalidPaymentPhoneNumbers())(
+        'rejects invalid phone number $phoneNumber',
+        ({ phoneNumber, errors }) => {
+            expectPaymentValidationError(
+                () => validateInput(ProviderRequestSchema, givenProviderRequest({ phoneNumber })),
+                {
+                    phoneNumber: errors,
+                },
+            )
+        },
+    )
 
     it.each(['\n', '\r', '\u2028', '\u2029'])('rejects a phone number ending with a line break %p', (lineBreak) => {
         expectPaymentValidationError(
@@ -84,7 +90,10 @@ describe('ProviderRequestSchema', () => {
                     givenProviderRequest({ phoneNumber: `+260971234567${lineBreak}` }),
                 ),
             {
-                phoneNumber: ['Invalid string: must match pattern /^\\+260\\d{9}$/'],
+                phoneNumber: [
+                    'Too big: expected string to have exactly 13 characters',
+                    'Invalid string: must match pattern /^\\+260\\d{9}$/',
+                ],
             },
         )
     })

@@ -14,6 +14,8 @@ export type PaymentRecord = PaymentInput &
         id: string
         type: PaymentType
         status: PaymentStatus
+        feeAmount: number
+        feeApplied: boolean
         providerReference: string | null
         sandbox: boolean
         createdAt: Date
@@ -24,6 +26,7 @@ export type TransactionRecord = ApplicationContext & {
     paymentId: string
     type: PaymentType
     amount: number
+    feeAmount: number
     currency: string
     reference: string
     operator: Operator

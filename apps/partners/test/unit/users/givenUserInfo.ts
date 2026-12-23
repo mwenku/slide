@@ -1,5 +1,5 @@
 import type { ApplicationError } from '@slide/core'
-import type { MtnBasicUserInfo, MtnClient } from '../../../src/clients/mtnClient'
+import type { MtnBasicUserInfo, MtnClient } from '../../../src/clients/mtn/mtnClient'
 
 export function givenMtnBasicUserInfo(overrides: Partial<MtnBasicUserInfo> = {}): MtnBasicUserInfo {
     return {

@@ -1,5 +1,5 @@
 import { ApplicationError, ServiceUnavailableError } from '@slide/core'
-import { MtnClient, type MtnClientParams } from '../../../src/clients/mtnClient'
+import { MtnClient, type MtnClientParams } from '../../../src/clients/mtn/mtnClient'
 import { logger } from '../../../src/logger'
 import { givenOperatorTokenDependencies } from './givenOperatorToken'
 

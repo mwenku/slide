@@ -7,9 +7,11 @@ export type ProviderResult = z.infer<typeof ProviderResultSchema>
 
 export interface PaymentProvider {
     sandbox: boolean
+    pollIntervalMs?: number
+    prepareSubmission?(request: ProviderRequest, type: PaymentType): Promise<() => Promise<ProviderResult>>
     collect(request: ProviderRequest): Promise<ProviderResult>
     payout(request: ProviderRequest): Promise<ProviderResult>
-    getStatus(reference: string): Promise<ProviderResult>
+    getStatus(reference: string, type?: PaymentType): Promise<ProviderResult>
     parseNotification(
         body: Uint8Array,
         headers: Record<string, string | string[] | undefined>,
@@ -18,5 +20,5 @@ export interface PaymentProvider {
 }
 
 export interface PaymentProviderRegistry {
-    get(operator: Operator): PaymentProvider
+    get(operator: Operator, type?: PaymentType): PaymentProvider
 }

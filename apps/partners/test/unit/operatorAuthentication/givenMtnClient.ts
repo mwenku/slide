@@ -1,5 +1,5 @@
 import { ServiceUnavailableError } from '@slide/core'
-import { MtnClient, type MtnClientParams } from '../../../src/clients/mtnClient'
+import { MtnClient, type MtnClientParams } from '../../../src/clients/mtn/mtnClient'
 
 export function givenMtnClientParams(overrides: Partial<MtnClientParams> = {}): MtnClientParams {
     return {

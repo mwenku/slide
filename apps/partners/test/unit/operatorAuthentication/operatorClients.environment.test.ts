@@ -1,7 +1,7 @@
 import type { Operator, PaymentType } from '@slide/core'
 import { ServiceUnavailableError, ValidationError } from '@slide/core'
-import { AirtelClient } from '../../../src/clients/airtelClient'
-import { MtnClient } from '../../../src/clients/mtnClient'
+import { AirtelClient } from '../../../src/clients/airtel/airtelClient'
+import { MtnClient } from '../../../src/clients/mtn/mtnClient'
 import { PaymentProviders } from '../../../src/clients/paymentProviders'
 import {
     expectMtnSandboxProvisioningError,

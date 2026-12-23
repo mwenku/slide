@@ -38,7 +38,9 @@ describe('setupOpenApi', () => {
         expect(document.tags.map(({ name }) => name)).toStrictEqual(givenOpenApiTagNames(false))
         expect(Object.keys(document.components.securitySchemes)).toStrictEqual(['partnerApiKey', 'applicationApiKey'])
         expect(
-            JSON.stringify({ info: document.info, tags: document.tags }).match(/admin|bearer|authorization/gi),
+            JSON.stringify({ info: document.info, tags: document.tags }).match(
+                /admin|bearer|authorization|provider callback|provider notifications/gi,
+            ),
         ).toBeNull()
         expect(fileExists.mock.calls).toStrictEqual([])
         expect(middleware.mock.calls).toStrictEqual([])

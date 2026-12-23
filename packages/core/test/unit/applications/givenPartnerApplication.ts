@@ -58,8 +58,10 @@ export function givenPartnerApplicationConfig(input: Partial<PartnerApplicationC
         collectionWebhookUrl: 'https://partner.example.com/collections',
         payoutWebhookUrl: 'https://partner.example.com/payouts',
         webhookSecretConfigured: true,
-        collateral: '12345678901234567890',
-        reservedCollateral: '9876543210987654321',
+        collateral: 123456,
+        reservedCollateral: 98765,
+        collectionFee: 25,
+        payoutFee: 50,
         currency: 'ZMW',
         ...input,
     }

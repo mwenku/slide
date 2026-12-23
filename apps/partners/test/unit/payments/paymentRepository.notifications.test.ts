@@ -7,10 +7,12 @@ import {
     expectNoPaymentWrites,
     expectPaymentError,
     givenApplication,
+    givenCollectionCredit,
     givenNotification,
     givenNotificationRepository,
     givenPaymentRecord,
     givenPaymentRepository,
+    givenPayoutSettlement,
     givenPrismaError,
     givenStoredPayment,
     notificationLookup,
@@ -37,6 +39,7 @@ function givenPaymentUpdate(type: PaymentType, status: Exclude<PaymentStatus, 'c
             providerReference: 'provider-123',
             collateralReserved: type === 'payout' && !terminal,
             collateralApplied: status === 'successful',
+            feeApplied: status === 'successful',
         },
     }
 }
@@ -73,7 +76,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             const update = givenPaymentUpdate(type, status)
             transaction.payment.update.mockResolvedValueOnce({ ...payment, ...update.data })
             if (type === 'payout' && (status === 'successful' || status === 'failed')) {
-                transaction.partner.updateMany.mockResolvedValueOnce({ count: 1 })
+                transaction.application.updateMany.mockResolvedValueOnce({ count: 1 })
             }
 
             await expect(repository.applyProviderNotification(givenNotification({ status }))).resolves.toStrictEqual(
@@ -166,24 +169,12 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             expect(jest.mocked(logger.warn).mock.calls).toStrictEqual([])
             expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
-            expect(transaction.partner.update.mock.calls).toStrictEqual(
-                type === 'collection' && status === 'successful'
-                    ? [[{ where: { id: context.partnerId }, data: { collateral: { increment: 1250n } } }]]
-                    : [],
+            expect(transaction.application.update.mock.calls).toStrictEqual(
+                type === 'collection' && status === 'successful' ? [[givenCollectionCredit()]] : [],
             )
-            expect(transaction.partner.updateMany.mock.calls).toStrictEqual(
+            expect(transaction.application.updateMany.mock.calls).toStrictEqual(
                 type === 'payout' && (status === 'successful' || status === 'failed')
-                    ? [
-                          [
-                              {
-                                  where: { id: context.partnerId, reservedCollateral: { gte: 1250n } },
-                                  data: {
-                                      reservedCollateral: { decrement: 1250n },
-                                      ...(status === 'failed' && { collateral: { increment: 1250n } }),
-                                  },
-                              },
-                          ],
-                      ]
+                    ? [[givenPayoutSettlement(status)]]
                     : [],
             )
             expect(transaction.payment.update.mock.calls).toStrictEqual([[update]])
@@ -206,6 +197,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
                 providerReference: 'provider-123',
                 collateralReserved: false,
                 collateralApplied: status === 'successful',
+                feeApplied: status === 'successful',
             })
             const { repository, database, transaction } = givenNotificationRepository(payment)
             transaction.payment.findUnique.mockResolvedValueOnce({ ...payment, application: givenApplication() })
@@ -245,7 +237,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             transaction.payment.update.mockResolvedValueOnce(updated)
             transaction.payment.findUnique.mockResolvedValueOnce({ ...updated, application: givenApplication() })
             if (type === 'payout') {
-                transaction.partner.updateMany.mockResolvedValueOnce({ count: 1 })
+                transaction.application.updateMany.mockResolvedValueOnce({ count: 1 })
             }
 
             await repository.applyProviderNotification(givenNotification({ status }))
@@ -257,25 +249,11 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
                 [notificationLookup],
             ])
             expect(transaction.payment.update.mock.calls).toStrictEqual([[givenPaymentUpdate(type, status)]])
-            expect(transaction.partner.update.mock.calls).toStrictEqual(
-                type === 'collection' && status === 'successful'
-                    ? [[{ where: { id: context.partnerId }, data: { collateral: { increment: 1250n } } }]]
-                    : [],
+            expect(transaction.application.update.mock.calls).toStrictEqual(
+                type === 'collection' && status === 'successful' ? [[givenCollectionCredit()]] : [],
             )
-            expect(transaction.partner.updateMany.mock.calls).toStrictEqual(
-                type === 'payout'
-                    ? [
-                          [
-                              {
-                                  where: { id: context.partnerId, reservedCollateral: { gte: 1250n } },
-                                  data: {
-                                      reservedCollateral: { decrement: 1250n },
-                                      ...(status === 'failed' && { collateral: { increment: 1250n } }),
-                                  },
-                              },
-                          ],
-                      ]
-                    : [],
+            expect(transaction.application.updateMany.mock.calls).toStrictEqual(
+                type === 'payout' ? [[givenPayoutSettlement(status)]] : [],
             )
             expect(transaction.auditLog.create.mock.calls).toStrictEqual([[givenAudit(type, status)]])
             expect(transaction.outboxJob.create.mock.calls).toStrictEqual([[givenWebhook(type, status)]])
@@ -290,7 +268,7 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             const { repository, transaction } = givenNotificationRepository(payment, givenApplication(configuration))
             transaction.payment.update.mockResolvedValueOnce({ ...payment, ...givenPaymentUpdate(type, 'failed').data })
             if (type === 'payout') {
-                transaction.partner.updateMany.mockResolvedValueOnce({ count: 1 })
+                transaction.application.updateMany.mockResolvedValueOnce({ count: 1 })
             }
 
             await expect(
@@ -307,18 +285,9 @@ describe.each(paymentTypes)('PrismaPaymentRepository %s notifications', (type) =
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
             expect(transaction.payment.update.mock.calls).toStrictEqual([[givenPaymentUpdate(type, 'failed')]])
             expect(transaction.auditLog.create.mock.calls).toStrictEqual([[givenAudit(type, 'failed')]])
-            expect(transaction.partner.update.mock.calls).toStrictEqual([])
-            expect(transaction.partner.updateMany.mock.calls).toStrictEqual(
-                type === 'payout'
-                    ? [
-                          [
-                              {
-                                  where: { id: context.partnerId, reservedCollateral: { gte: 1250n } },
-                                  data: { reservedCollateral: { decrement: 1250n }, collateral: { increment: 1250n } },
-                              },
-                          ],
-                      ]
-                    : [],
+            expect(transaction.application.update.mock.calls).toStrictEqual([])
+            expect(transaction.application.updateMany.mock.calls).toStrictEqual(
+                type === 'payout' ? [[givenPayoutSettlement('failed')]] : [],
             )
             expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
             expect(transaction.transaction.create.mock.calls).toStrictEqual([])
@@ -396,8 +365,8 @@ describe('PrismaPaymentRepository notification identity', () => {
         expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
         expect(transaction.payment.update.mock.calls).toStrictEqual([[givenPaymentUpdate('collection', 'unknown')]])
         expect(transaction.auditLog.create.mock.calls).toStrictEqual([[givenAudit('collection', 'unknown')]])
-        expect(transaction.partner.update.mock.calls).toStrictEqual([])
-        expect(transaction.partner.updateMany.mock.calls).toStrictEqual([])
+        expect(transaction.application.update.mock.calls).toStrictEqual([])
+        expect(transaction.application.updateMany.mock.calls).toStrictEqual([])
         expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
     })
 })
@@ -433,7 +402,7 @@ describe('PrismaPaymentRepository payout settlement guards', () => {
             const { repository, transaction } = givenNotificationRepository(
                 givenStoredPayment({ type: 'payout', collateralReserved: true }),
             )
-            transaction.partner.updateMany.mockResolvedValueOnce({ count: 0 })
+            transaction.application.updateMany.mockResolvedValueOnce({ count: 0 })
 
             await expectPaymentError(
                 repository.applyProviderNotification(givenNotification({ status })),
@@ -460,19 +429,9 @@ describe('PrismaPaymentRepository payout settlement guards', () => {
                 ],
             ])
             expect(transaction.payment.findUnique.mock.calls).toStrictEqual([[notificationLookup]])
-            expect(transaction.partner.updateMany.mock.calls).toStrictEqual([
-                [
-                    {
-                        where: { id: context.partnerId, reservedCollateral: { gte: 1250n } },
-                        data: {
-                            reservedCollateral: { decrement: 1250n },
-                            ...(status === 'failed' && { collateral: { increment: 1250n } }),
-                        },
-                    },
-                ],
-            ])
+            expect(transaction.application.updateMany.mock.calls).toStrictEqual([[givenPayoutSettlement(status)]])
             expect(transaction.payment.update.mock.calls).toStrictEqual([])
-            expect(transaction.partner.update.mock.calls).toStrictEqual([])
+            expect(transaction.application.update.mock.calls).toStrictEqual([])
             expect(transaction.auditLog.create.mock.calls).toStrictEqual([])
             expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
             expect(transaction.transaction.create.mock.calls).toStrictEqual([])
@@ -481,16 +440,30 @@ describe('PrismaPaymentRepository payout settlement guards', () => {
 })
 
 describe('PrismaPaymentRepository notification failures', () => {
-    it.each([
-        { amount: BigInt(Number.MAX_SAFE_INTEGER) + 1n },
-        { phoneNumber: 'invalid' },
-        { status: 'pending' as const },
-    ])('does not enqueue a terminal event whose payment violates the webhook contract: %j', async (changes) => {
+    it.each([{ phoneNumber: 'invalid' }, { status: 'pending' as const }])(
+        'does not enqueue a terminal event whose payment violates the webhook contract: %j',
+        async (changes) => {
+            const payment = givenStoredPayment({ status: 'pending' })
+            const { repository, transaction } = givenNotificationRepository(payment)
+            transaction.payment.update.mockResolvedValueOnce({ ...payment, status: 'successful', ...changes })
+
+            await expect(repository.applyProviderNotification(givenNotification())).rejects.toBeInstanceOf(z.ZodError)
+            expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
+        },
+    )
+
+    it('rejects an unsafe stored amount before enqueuing a terminal webhook', async () => {
         const payment = givenStoredPayment({ status: 'pending' })
         const { repository, transaction } = givenNotificationRepository(payment)
-        transaction.payment.update.mockResolvedValueOnce({ ...payment, status: 'successful', ...changes })
+        transaction.payment.update.mockResolvedValueOnce({
+            ...payment,
+            status: 'successful',
+            amount: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
+        })
 
-        await expect(repository.applyProviderNotification(givenNotification())).rejects.toBeInstanceOf(z.ZodError)
+        await expect(repository.applyProviderNotification(givenNotification())).rejects.toStrictEqual(
+            new Error('Money amount must be nonnegative safe integer ngwee'),
+        )
         expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])
     })
 
@@ -533,9 +506,7 @@ describe('PrismaPaymentRepository notification failures', () => {
 
         await expect(repository.applyProviderNotification(givenNotification())).rejects.toBe(error)
         expect(database.$transaction.mock.calls).toStrictEqual([[expect.any(Function), transactionOptions]])
-        expect(transaction.partner.update.mock.calls).toStrictEqual([
-            [{ where: { id: context.partnerId }, data: { collateral: { increment: 1250n } } }],
-        ])
+        expect(transaction.application.update.mock.calls).toStrictEqual([[givenCollectionCredit()]])
         expect(transaction.payment.update.mock.calls).toStrictEqual([[givenPaymentUpdate('collection', 'successful')]])
         expect(transaction.auditLog.create.mock.calls).toStrictEqual([[givenAudit('collection', 'successful')]])
         expect(transaction.outboxJob.create.mock.calls).toStrictEqual([])

@@ -1,7 +1,7 @@
 import type { PaymentType } from '@slide/core'
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '@slide/core'
 import { randomUUID } from 'node:crypto'
-import type { MtnPaymentInput, MtnPaymentStatus } from '../../../src/clients/mtnClient'
+import type { MtnPaymentInput, MtnPaymentStatus } from '../../../src/clients/mtn/mtnClient'
 import {
     expectMtnError,
     givenMtnPayment,

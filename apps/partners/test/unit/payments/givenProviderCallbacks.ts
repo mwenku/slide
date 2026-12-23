@@ -60,7 +60,7 @@ export function expectProviderCallbackCalls(
 ) {
     const { rawBody, headers, provider, providers, repository } = fixture
     const typeArguments = expectedType ? [expectedType] : []
-    expect(providers.get.mock.calls).toStrictEqual([[operator]])
+    expect(providers.get.mock.calls).toStrictEqual([[operator, expectedType]])
     expectPaymentHttpProviderCalls(provider, [[rawBody, headers, ...typeArguments]])
     expect(provider.parseNotification.mock.calls[0][0]).toBe(rawBody)
     expect(provider.parseNotification.mock.calls[0][1]).toBe(headers)

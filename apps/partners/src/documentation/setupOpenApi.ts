@@ -7,7 +7,7 @@ import { createOpenApiDocument } from './openapi'
 
 export function setupOpenApi(httpServer: HttpServer) {
     const document = createOpenApiDocument('/v1')
-    const directory = resolve(__dirname, '../../../docs/build')
+    const directory = resolve(__dirname, '../../../partner-docs/build')
     const documentation = serveStatic(directory, { index: 'index.html', fallthrough: true, dotfiles: 'deny' })
     const serveDocumentation: RequestHandler = (request, response, next) => {
         if (!existsSync(resolve(directory, 'index.html'))) {

@@ -15,6 +15,7 @@ const requiredField = { _root: ['At least one field is required'] }
 const invalidWebhook = 'Webhook URL must use HTTPS without credentials or fragments'
 const maximumWebhookUrl = `https://example.com/${'a'.repeat(2028)}`
 type InvalidInput = { input: unknown; errors: Record<string, string[]> }
+type ApplicationSchema = { name: string; schema: ZodType; application: { name?: string } }
 
 function expectValidationError(schema: ZodType, input: unknown, validationErrors: Record<string, string[]>) {
     try {
@@ -158,6 +159,9 @@ describe('GetPartnerApplicationsQueryParams', () => {
 
 describe('PatchPartnerApplicationWebhookConfigurationRequest', () => {
     it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { webhookUrl: maximumWebhookUrl },
+        { webhookUrl: null },
         { collectionWebhookUrl: 'https://example.com/collection' },
         { payoutWebhookUrl: 'https://example.com/payout?source=partner' },
         { collectionWebhookUrl: maximumWebhookUrl },
@@ -176,7 +180,7 @@ describe('PatchPartnerApplicationWebhookConfigurationRequest', () => {
         expect(validateInput(PatchPartnerApplicationWebhookConfigurationRequest, input)).toStrictEqual(input)
     })
 
-    it.each(['collectionWebhookUrl', 'payoutWebhookUrl'])('rejects unsafe %s values', (field) => {
+    it.each(['webhookUrl', 'collectionWebhookUrl', 'payoutWebhookUrl'])('rejects unsafe %s values', (field) => {
         for (const value of [
             'http://example.com/webhook',
             'ftp://example.com/webhook',
@@ -203,35 +207,39 @@ describe('PatchPartnerApplicationWebhookConfigurationRequest', () => {
         }
     })
 
-    it.each(['collectionWebhookUrl', 'payoutWebhookUrl'])('rejects invalid %s types and lengths', (field) => {
-        expectValidationError(
-            PatchPartnerApplicationWebhookConfigurationRequest,
-            { [field]: '' },
-            { [field]: [invalidWebhook] },
-        )
-        expectValidationError(
-            PatchPartnerApplicationWebhookConfigurationRequest,
-            { [field]: 'invalid' },
-            { [field]: [invalidWebhook] },
-        )
-        expectValidationError(
-            PatchPartnerApplicationWebhookConfigurationRequest,
-            { [field]: 1 },
-            {
-                [field]: ['Invalid input: expected string, received number'],
-            },
-        )
-        expectValidationError(
-            PatchPartnerApplicationWebhookConfigurationRequest,
-            { [field]: `${maximumWebhookUrl}a` },
-            {
-                [field]: ['Too big: expected string to have <=2048 characters'],
-            },
-        )
-    })
+    it.each(['webhookUrl', 'collectionWebhookUrl', 'payoutWebhookUrl'])(
+        'rejects invalid %s types and lengths',
+        (field) => {
+            expectValidationError(
+                PatchPartnerApplicationWebhookConfigurationRequest,
+                { [field]: '' },
+                { [field]: [invalidWebhook] },
+            )
+            expectValidationError(
+                PatchPartnerApplicationWebhookConfigurationRequest,
+                { [field]: 'invalid' },
+                { [field]: [invalidWebhook] },
+            )
+            expectValidationError(
+                PatchPartnerApplicationWebhookConfigurationRequest,
+                { [field]: 1 },
+                {
+                    [field]: ['Invalid input: expected string, received number'],
+                },
+            )
+            expectValidationError(
+                PatchPartnerApplicationWebhookConfigurationRequest,
+                { [field]: `${maximumWebhookUrl}a` },
+                {
+                    [field]: ['Too big: expected string to have <=2048 characters'],
+                },
+            )
+        },
+    )
 
     it.each<InvalidInput>([
         { input: {}, errors: requiredField },
+        { input: { webhookUrl: undefined }, errors: requiredField },
         { input: { collectionWebhookUrl: undefined }, errors: requiredField },
         { input: { payoutWebhookUrl: undefined }, errors: requiredField },
         { input: { webhookSecret: undefined }, errors: requiredField },
@@ -268,4 +276,111 @@ describe('PatchPartnerApplicationWebhookConfigurationRequest', () => {
     ])('rejects invalid webhook changes %j', ({ input, errors }) => {
         expectValidationError(PatchPartnerApplicationWebhookConfigurationRequest, input, errors)
     })
+})
+
+describe.each<ApplicationSchema>([
+    {
+        name: 'CreatePartnerApplicationRequest',
+        schema: CreatePartnerApplicationRequest,
+        application: { name: 'Application' },
+    },
+    { name: 'PatchPartnerApplicationRequest', schema: PatchPartnerApplicationRequest, application: {} },
+])('$name webhook configuration', ({ schema, application }) => {
+    it.each([
+        { webhookUrl: 'https://example.com/webhook' },
+        { webhookUrl: null },
+        { collectionWebhookUrl: 'https://example.com/collection' },
+        { payoutWebhookUrl: 'https://example.com/payout' },
+        { collectionWebhookUrl: null, payoutWebhookUrl: null },
+        { webhookSecret: 's'.repeat(32) },
+        { webhookSecret: 's'.repeat(256) },
+        { webhookUrl: 'https://example.com/webhook', webhookSecret: 's'.repeat(32) },
+        {
+            collectionWebhookUrl: 'https://example.com/collection',
+            payoutWebhookUrl: 'https://example.com/payout',
+            webhookSecret: 's'.repeat(32),
+        },
+    ])('preserves valid webhook input %j', (configuration) => {
+        const input = { ...application, ...configuration }
+
+        expect(validateInput(schema, input)).toStrictEqual(input)
+    })
+
+    it.each(['webhookUrl', 'collectionWebhookUrl', 'payoutWebhookUrl'])('validates %s boundaries', (field) => {
+        const input = { ...application, [field]: maximumWebhookUrl }
+
+        expect(validateInput(schema, input)).toStrictEqual(input)
+        expectValidationError(
+            schema,
+            { ...application, [field]: `${maximumWebhookUrl}a` },
+            { [field]: ['Too big: expected string to have <=2048 characters'] },
+        )
+        expectValidationError(
+            schema,
+            { ...application, [field]: 'http://example.com/webhook' },
+            { [field]: [invalidWebhook] },
+        )
+        expectValidationError(
+            schema,
+            { ...application, [field]: 1 },
+            { [field]: ['Invalid input: expected string, received number'] },
+        )
+    })
+
+    it.each([
+        {
+            input: { webhookSecret: 's'.repeat(31) },
+            errors: { webhookSecret: ['Too small: expected string to have >=32 characters'] },
+        },
+        {
+            input: { webhookSecret: 's'.repeat(257) },
+            errors: { webhookSecret: ['Too big: expected string to have <=256 characters'] },
+        },
+        {
+            input: { webhookSecret: null },
+            errors: { webhookSecret: ['Invalid input: expected string, received null'] },
+        },
+    ])('rejects invalid signing secrets %j', ({ input, errors }) => {
+        expectValidationError(schema, { ...application, ...input }, errors)
+    })
+})
+
+describe.each<ApplicationSchema>([
+    {
+        name: 'CreatePartnerApplicationRequest',
+        schema: CreatePartnerApplicationRequest,
+        application: { name: 'Application' },
+    },
+    { name: 'PatchPartnerApplicationRequest', schema: PatchPartnerApplicationRequest, application: {} },
+    {
+        name: 'PatchPartnerApplicationWebhookConfigurationRequest',
+        schema: PatchPartnerApplicationWebhookConfigurationRequest,
+        application: {},
+    },
+])('$name configuration guards', ({ schema, application }) => {
+    it.each([
+        { webhookUrl: 'https://example.com/webhook', collectionWebhookUrl: 'https://example.com/collection' },
+        { webhookUrl: 'https://example.com/webhook', payoutWebhookUrl: 'https://example.com/payout' },
+        { webhookUrl: null, collectionWebhookUrl: null },
+        { webhookUrl: null, payoutWebhookUrl: null },
+    ])('rejects shorthand URLs mixed with per-type URLs %j', (configuration) => {
+        expectValidationError(
+            schema,
+            { ...application, ...configuration },
+            {
+                webhookUrl: ['webhookUrl cannot be combined with collectionWebhookUrl or payoutWebhookUrl'],
+            },
+        )
+    })
+
+    it.each(['collateral', 'reservedCollateral', 'collectionFee', 'payoutFee'])(
+        'rejects a public %s write',
+        (field) => {
+            expectValidationError(
+                schema,
+                { ...application, webhookUrl: null, [field]: '1' },
+                { _root: [`Unrecognized key: "${field}"`] },
+            )
+        },
+    )
 })

@@ -50,6 +50,8 @@ export function givenPayment(input: Partial<PaymentRecord> = {}): PaymentRecord 
         id: paymentCursor.id,
         type: 'collection',
         status: 'created',
+        feeAmount: 0,
+        feeApplied: false,
         providerReference: null,
         sandbox: false,
         createdAt: new Date(paymentCursor.createdAt),
@@ -100,14 +102,32 @@ export function givenInvalidPaymentAmounts() {
     return [
         { amount: '2500', errors: ['Invalid input: expected number, received string'] },
         { amount: 1.5, errors: ['Invalid input: expected int, received number'] },
+        { amount: 1.005, errors: ['Invalid input: expected int, received number'] },
+        { amount: 0.001, errors: ['Invalid input: expected int, received number'] },
         { amount: 0, errors: ['Too small: expected number to be >0'] },
         { amount: -1, errors: ['Too small: expected number to be >0'] },
         {
             amount: Number.MAX_SAFE_INTEGER + 1,
             errors: [
-                'Too big: expected int to be <=9007199254740991',
-                'Too big: expected number to be <=9007199254740991',
+                `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}`,
+                `Too big: expected number to be <=${Number.MAX_SAFE_INTEGER}`,
             ],
         },
+    ]
+}
+
+export function givenInvalidPaymentPhoneNumbers() {
+    const invalidPhoneNumber = 'Invalid string: must match pattern /^\\+260\\d{9}$/'
+    const phoneNumberTooShort = 'Too small: expected string to have exactly 13 characters'
+    const phoneNumberTooLong = 'Too big: expected string to have exactly 13 characters'
+    return [
+        { phoneNumber: '', errors: [phoneNumberTooShort, invalidPhoneNumber] },
+        { phoneNumber: '260971234567', errors: [phoneNumberTooShort, invalidPhoneNumber] },
+        { phoneNumber: '+26097123456', errors: [phoneNumberTooShort, invalidPhoneNumber] },
+        { phoneNumber: '+2609712345678', errors: [phoneNumberTooLong, invalidPhoneNumber] },
+        { phoneNumber: '+261971234567', errors: [invalidPhoneNumber] },
+        { phoneNumber: '+26097123456a', errors: [invalidPhoneNumber] },
+        { phoneNumber: ' +260971234567', errors: [phoneNumberTooLong, invalidPhoneNumber] },
+        { phoneNumber: '+260971234567 ', errors: [phoneNumberTooLong, invalidPhoneNumber] },
     ]
 }

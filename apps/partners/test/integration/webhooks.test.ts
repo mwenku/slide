@@ -77,7 +77,11 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
                 )
                 await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(settled)
             }
-            expect(get.mock.calls).toStrictEqual([[operator], [operator], [operator]])
+            expect(get.mock.calls).toStrictEqual([
+                [operator, operator === 'mtn' ? undefined : payment.type],
+                [operator, operator === 'mtn' ? undefined : payment.type],
+                [operator, operator === 'mtn' ? undefined : payment.type],
+            ])
             expectWebhookProviderCalls(provider, [callbackBody, callbackBody, callbackBody])
         },
     )
@@ -104,7 +108,7 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
                 { message: 'Ok', data: { received: true } },
             )
             await expectWebhookTransition(fixture, before, payment, notification, 3750n, 1250n)
-            expect(get.mock.calls).toStrictEqual([[operator]])
+            expect(get.mock.calls).toStrictEqual([[operator, operator === 'mtn' ? undefined : payment.type]])
             expectWebhookProviderCalls(provider, [callbackBody])
         },
     )
@@ -137,7 +141,7 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
             { message: 'Validation error', validationErrors: errors },
         )
         await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(records)
-        expect(get.mock.calls).toStrictEqual([[operator]])
+        expect(get.mock.calls).toStrictEqual([[operator, operator === 'mtn' ? undefined : payment.type]])
         expectWebhookProviderCalls(provider, [callbackBody])
     })
 
@@ -162,7 +166,7 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
             { message: 'Internal error' },
         )
         await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(records)
-        expect(get.mock.calls).toStrictEqual([[operator]])
+        expect(get.mock.calls).toStrictEqual([[operator, operator === 'mtn' ? undefined : payment.type]])
         expectWebhookProviderCalls(provider, [callbackBody])
     })
 
@@ -206,7 +210,7 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
                 },
             )
             await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(records)
-            expect(get.mock.calls).toStrictEqual([[operator]])
+            expect(get.mock.calls).toStrictEqual([[operator, operator === 'mtn' ? undefined : payment.type]])
             expectWebhookProviderCalls(provider, [callbackBody])
         },
     )
@@ -238,7 +242,7 @@ describe.each(['mtn', 'airtel'] as const)('provider callbacks for %s', (operator
             body,
         )
         await expect(givenHandlerRecords(fixture)).resolves.toStrictEqual(records)
-        expect(get.mock.calls).toStrictEqual([[operator]])
+        expect(get.mock.calls).toStrictEqual([[operator, operator === 'mtn' ? undefined : payment.type]])
         expectWebhookProviderCalls(provider, [callbackBody])
     })
 

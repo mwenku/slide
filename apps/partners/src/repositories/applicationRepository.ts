@@ -10,6 +10,7 @@ import type {
     UpdatePartnerApplicationWebhookConfiguration,
 } from '@slide/core'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@slide/core'
+import { moneyNumber } from '../../utils/money'
 import { encryptWebhookSecret } from '../clients/webhookSecrets'
 import { Database } from '../database'
 import { logger } from '../logger'
@@ -23,23 +24,36 @@ const applicationAccessAttributes = {
 } as const
 const configurationAttributes = {
     ...applicationAccessAttributes,
-    partner: { select: { collateral: true, reservedCollateral: true } },
+    collateral: true,
+    reservedCollateral: true,
+    collectionFee: true,
+    payoutFee: true,
 } as const
 
-type ApplicationConfigurationRecord = PartnerApplication & {
+type ApplicationWebhookConfigurationRecord = {
     collectionWebhookUrl: string | null
     payoutWebhookUrl: string | null
     webhookSecretEncrypted: string | null
-    partner: { collateral: bigint; reservedCollateral: bigint }
 }
 
+type ApplicationConfigurationRecord = PartnerApplication &
+    ApplicationWebhookConfigurationRecord & {
+        collateral: bigint
+        reservedCollateral: bigint
+        collectionFee: bigint
+        payoutFee: bigint
+    }
+
 function applicationConfiguration(application: ApplicationConfigurationRecord) {
-    const { partner, webhookSecretEncrypted, ...configuration } = application
+    const { collateral, reservedCollateral, collectionFee, payoutFee, webhookSecretEncrypted, ...configuration } =
+        application
     return {
         ...configuration,
         webhookSecretConfigured: webhookSecretEncrypted !== null,
-        collateral: partner.collateral.toString(),
-        reservedCollateral: partner.reservedCollateral.toString(),
+        collateral: moneyNumber(collateral),
+        reservedCollateral: moneyNumber(reservedCollateral),
+        collectionFee: moneyNumber(collectionFee),
+        payoutFee: moneyNumber(payoutFee),
         currency: 'ZMW' as const,
     }
 }
@@ -47,6 +61,52 @@ function applicationConfiguration(application: ApplicationConfigurationRecord) {
 @Injectable()
 export class PrismaPartnerApplicationRepository implements PartnerApplicationRepository {
     constructor(private readonly database: Database) {}
+
+    private applicationUpdateData(
+        context: ApplicationContext,
+        input: UpdatePartnerApplication,
+        currentApplication?: ApplicationWebhookConfigurationRecord,
+    ) {
+        const { webhookUrl, webhookSecret, ...configuration } = input
+        if (
+            webhookUrl === undefined &&
+            configuration.collectionWebhookUrl === undefined &&
+            configuration.payoutWebhookUrl === undefined &&
+            webhookSecret === undefined
+        ) {
+            return configuration
+        }
+        if (webhookUrl !== undefined) {
+            configuration.collectionWebhookUrl = webhookUrl
+            configuration.payoutWebhookUrl = webhookUrl
+        }
+        const collectionWebhookUrl =
+            configuration.collectionWebhookUrl === undefined
+                ? currentApplication?.collectionWebhookUrl
+                : configuration.collectionWebhookUrl
+        const payoutWebhookUrl =
+            configuration.payoutWebhookUrl === undefined
+                ? currentApplication?.payoutWebhookUrl
+                : configuration.payoutWebhookUrl
+        if (
+            (collectionWebhookUrl || payoutWebhookUrl) &&
+            webhookSecret === undefined &&
+            !currentApplication?.webhookSecretEncrypted
+        ) {
+            logger.warn({
+                message: 'Application webhook configuration rejected without a signing secret',
+                partnerId: context.partnerId,
+                applicationId: context.applicationId,
+            })
+            throw new ValidationError({
+                webhookSecret: ['Webhook secret is required when a webhook URL is configured'],
+            })
+        }
+        return {
+            ...configuration,
+            ...(webhookSecret !== undefined && { webhookSecretEncrypted: encryptWebhookSecret(webhookSecret) }),
+        }
+    }
 
     private async transaction<Result>(operation: (transaction: Prisma.TransactionClient) => Promise<Result>) {
         try {
@@ -104,16 +164,28 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
         return application
     }
 
-    async create(application: PartnerApplication, apiKey: PartnerApiKey) {
+    async create(
+        application: PartnerApplication,
+        apiKey: PartnerApiKey,
+        configuration: UpdatePartnerApplicationWebhookConfiguration = {},
+    ) {
         return this.transaction(async (transaction) => {
             await this.activePartner(transaction, application.partnerId)
+            const applicationConfiguration = this.applicationUpdateData(
+                { partnerId: application.partnerId, applicationId: application.id },
+                configuration,
+            )
             logger.log({
                 message: 'Creating partner application',
                 partnerId: application.partnerId,
                 applicationId: application.id,
             })
             return transaction.application.create({
-                data: { ...application, apiKeys: { create: { ...apiKey, partnerId: application.partnerId } } },
+                data: {
+                    ...application,
+                    ...applicationConfiguration,
+                    apiKeys: { create: { ...apiKey, partnerId: application.partnerId } },
+                },
                 select: applicationAttributes,
             })
         })
@@ -146,7 +218,8 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
 
     async update(context: ApplicationContext, input: UpdatePartnerApplication) {
         return this.transaction(async (transaction) => {
-            await this.ownedApplication(transaction, context)
+            const currentApplication = await this.ownedApplication(transaction, context)
+            const applicationConfiguration = this.applicationUpdateData(context, input, currentApplication)
             logger.log({
                 message: 'Updating partner application',
                 partnerId: context.partnerId,
@@ -154,7 +227,7 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
             })
             return transaction.application.update({
                 where: { id: context.applicationId, partnerId: context.partnerId },
-                data: input,
+                data: applicationConfiguration,
                 select: applicationAttributes,
             })
         })
@@ -174,27 +247,7 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
     async updateWebhookConfiguration(context: ApplicationContext, input: UpdatePartnerApplicationWebhookConfiguration) {
         return this.transaction(async (transaction) => {
             const currentApplication = await this.ownedApplication(transaction, context, true)
-            const collectionWebhookUrl =
-                input.collectionWebhookUrl === undefined
-                    ? currentApplication.collectionWebhookUrl
-                    : input.collectionWebhookUrl
-            const payoutWebhookUrl =
-                input.payoutWebhookUrl === undefined ? currentApplication.payoutWebhookUrl : input.payoutWebhookUrl
-            if (
-                (collectionWebhookUrl || payoutWebhookUrl) &&
-                input.webhookSecret === undefined &&
-                !currentApplication.webhookSecretEncrypted
-            ) {
-                logger.warn({
-                    message: 'Application webhook configuration rejected without a signing secret',
-                    partnerId: context.partnerId,
-                    applicationId: context.applicationId,
-                })
-                throw new ValidationError({
-                    webhookSecret: ['Webhook secret is required when a webhook URL is configured'],
-                })
-            }
-            const { webhookSecret, ...configuration } = input
+            const configuration = this.applicationUpdateData(context, input, currentApplication)
             logger.log({
                 message: 'Updating application webhook configuration',
                 partnerId: context.partnerId,
@@ -202,10 +255,7 @@ export class PrismaPartnerApplicationRepository implements PartnerApplicationRep
             })
             const application = await transaction.application.update({
                 where: { id: context.applicationId, partnerId: context.partnerId },
-                data: {
-                    ...configuration,
-                    ...(webhookSecret !== undefined && { webhookSecretEncrypted: encryptWebhookSecret(webhookSecret) }),
-                },
+                data: configuration,
                 select: configurationAttributes,
             })
             return applicationConfiguration(application)
